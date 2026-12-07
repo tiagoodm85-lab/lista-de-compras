@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -9,54 +9,173 @@
 <body>
 
     <div class="container">
-        <h1>Lista de Compras Compartilhada</h1>
+        <header class="app-header">
+            <h1>🛒 Lista Inteligente</h1>
+            
+            <!-- Barra de Totais: Previsão vs Carrinho Real -->
+            <div class="totals-bar">
+                <div class="total-box">
+                    <span class="total-label">Previsão da Lista</span>
+                    <span class="total-value" id="listForecastTotal">$0.00</span>
+                    <span class="total-sub" id="listForecastNote">0 itens</span>
+                </div>
+                <div class="total-divider"></div>
+                <div class="total-box cart-box">
+                    <span class="total-label">No Carrinho</span>
+                    <span class="total-value" id="cartRealTotal">$0.00</span>
+                    <label class="hst-toggle">
+                        <input type="checkbox" id="hstCheckbox"> +13% HST
+                    </label>
+                </div>
+            </div>
+        </header>
 
-        <div class="input-area">
-            <input type="text" id="itemNameInput" placeholder="Nome do Item...">
-            <button id="addButton">Adicionar à Lista</button>
-        </div>
-
-        <hr> <h2>Filtros</h2>
-        <div id="marketFilterArea">
+        <!-- Área de Busca Unificada e Autocomplete -->
+        <section class="search-section">
+            <div class="input-wrapper">
+                <input 
+                    type="text" 
+                    id="itemNameInput" 
+                    placeholder="Buscar preço ou adicionar item (ex: leite, café)..." 
+                    autocomplete="off"
+                >
+                <button id="clearSearchBtn" class="clear-btn hidden" title="Limpar busca">✕</button>
             </div>
 
-        <ul id="shoppingList">
-        </ul>
+            <!-- Dropdown de Sugestões (Autocomplete com Raio-X de Preços) -->
+            <div id="autocompleteDropdown" class="autocomplete-dropdown hidden"></div>
 
-        <hr> <h2>Itens Comprados</h2>
-        <p class="history-info">Marque para adicionar à lista de compras.</p>
-        <div id="productHistoryArea">
-        </div>
+            <!-- Botão para cadastrar item inédito (aparece quando o texto não existe no catálogo) -->
+            <div id="newItemAction" class="new-item-action hidden">
+                <label class="promo-only-flag">
+                    <input type="checkbox" id="newItemPromoOnly"> 🎯 Comprar só na promo
+                </label>
+                <button id="addNewButton" class="primary-btn">+ Adicionar Novo Item</button>
+            </div>
+        </section>
+
+        <!-- Lista de Compras Pendente -->
+        <section class="list-section">
+            <div class="section-header">
+                <h2>Para Comprar (<span id="pendingCount">0</span>)</h2>
+            </div>
+            <ul id="shoppingList" class="shopping-list"></ul>
+        </section>
+
+        <!-- Seção de Itens Já Colocados no Carrinho (Sessão Atual) -->
+        <section id="cartSection" class="cart-section hidden">
+            <div class="section-header">
+                <h2>No Carrinho (<span id="cartCount">0</span>)</h2>
+                <button id="finishShoppingBtn" class="finish-btn">Finalizar Compra</button>
+            </div>
+            <ul id="cartList" class="cart-list"></ul>
+        </section>
     </div>
 
-    <div id="buyModal" class="modal">
-        <div class="modal-content">
-            <span class="close-button">&times;</span>
-            <h2>Registro de Compra</h2>
-            <p id="modalItemName"></p>
-            
-            <label for="purchaseDetailsInput">Detalhes (Ex: 2kg, 3 un.):</label> 
-            <input type="text" id="purchaseDetailsInput" placeholder="Detalhes da compra (ex: 2kg, 3 un.)">
-            
-            <label for="priceInput">Preço Pago (CAD$):</label> 
-            <input type="number" id="priceInput" step="0.01">
-            
-            <label>Mercado:</label>
-            <div id="marketCheckboxes">
+    <!-- Modal Visual de Registro de Compra (Substitui os prompts nativos) -->
+    <div id="buyModal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="modalProductTitle">Registrar Compra</h3>
+                <button id="closeModalBtn" class="close-modal">✕</button>
+            </div>
+
+            <form id="buyForm">
+                <input type="hidden" id="modalItemId">
+                <input type="hidden" id="modalItemName">
+
+                <!-- 1. Preço Total Pago -->
+                <div class="form-group">
+                    <label for="modalPriceInput">Valor Total Pago ($)</label>
+                    <input 
+                        type="number" 
+                        id="modalPriceInput" 
+                        step="0.01" 
+                        min="0.01" 
+                        inputmode="decimal" 
+                        placeholder="0.00" 
+                        required
+                    >
                 </div>
 
-            <button id="addNewMarketBtn" type="button" class="aux-market-btn">➕ Adicionar Novo Mercado...</button>
+                <!-- 2. Quantidade e Unidade (Cálculo por 100g/100ml/1un) -->
+                <div class="form-group">
+                    <label>Tamanho / Peso da Embalagem</label>
+                    <div class="measure-row">
+                        <input 
+                            type="number" 
+                            id="modalMeasureQty" 
+                            step="0.01" 
+                            min="0.01" 
+                            inputmode="decimal" 
+                            value="1" 
+                            required
+                        >
+                        <div class="unit-pills" id="unitPills">
+                            <button type="button" class="unit-pill" data-unit="g">g</button>
+                            <button type="button" class="unit-pill" data-unit="kg">kg</button>
+                            <button type="button" class="unit-pill" data-unit="ml">ml</button>
+                            <button type="button" class="unit-pill" data-unit="L">L</button>
+                            <button type="button" class="unit-pill active" data-unit="un">un</button>
+                        </div>
+                    </div>
+                    <small id="unitPreviewHint" class="unit-preview">Custo unitário: $0.00 / un</small>
+                </div>
 
-            <div id="newMarketArea" style="display: none;">
-                <label for="newMarketInput">Nome do Novo Mercado:</label>
-                <input type="text" id="newMarketInput" placeholder="Ex: Mercado Novo">
-            </div>
-            <label><input type="checkbox" id="promoCheckbox"> Item em promoção?</label>
-            
-            <button id="confirmBuy">Confirmar</button>
+                <!-- 3. Mercado (Select + Opção de Novo Mercado) -->
+                <div class="form-group">
+                    <label for="modalMarketSelect">Mercado</label>
+                    <select id="modalMarketSelect" required>
+                        <option value="">Carregando mercados...</option>
+                    </select>
+                    <input 
+                        type="text" 
+                        id="modalNewMarketInput" 
+                        class="hidden mt-8" 
+                        placeholder="Digite o nome do novo mercado..."
+                    >
+                </div>
+
+                <!-- 4. Opções de Promoção -->
+                <div class="form-group checkbox-group">
+                    <label class="toggle-label">
+                        <input type="checkbox" id="modalIsPromo">
+                        <span>🏷️ Estava em promoção</span>
+                    </label>
+                    <label class="toggle-label">
+                        <input type="checkbox" id="modalSoNaPromo">
+                        <span>🎯 Manter alerta "Comprar só na promo"</span>
+                    </label>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" id="cancelModalBtn" class="secondary-btn">Cancelar</button>
+                    <button type="submit" class="confirm-btn">Confirmar & Colocar no Carrinho</button>
+                </div>
+            </form>
         </div>
     </div>
 
-    <script type="module" src="script.js"></script>
+    <!-- 1. SDKs do Firebase (Versão V8.10.0 - Caminho oficial /firebasejs/) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+
+    <!-- 2. Inicialização do Firebase (MANTENHA O SEU BLOCO firebaseConfig ORIGINAL AQUI) -->
+    <script>
+        const firebaseConfig = {
+            apiKey: "COLE_SUA_API_KEY",
+            authDomain: "COLE_SEU_AUTH_DOMAIN",
+            projectId: "COLE_SEU_PROJECT_ID",
+            storageBucket: "COLE_SEU_STORAGE_BUCKET",
+            messagingSenderId: "COLE_SEU_MESSAGING_SENDER_ID",
+            appId: "COLE_SEU_APP_ID"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+    </script>
+
+    <!-- 3. Lógica Principal do App -->
+    <script src="script.js"></script>
 </body>
 </html>
