@@ -1,449 +1,547 @@
-body {
-    font-family: Arial, sans-serif;
-    background-color: #f4f4f9;
-    color: #333;
+/* ========================================= */
+/* RESET E BASE MOBILE-FIRST                 */
+/* ========================================= */
+* {
+    box-sizing: border-box;
     margin: 0;
     padding: 0;
-    display: flex;
-    justify-content: center;
-    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+    background-color: #f4f6f8;
+    color: #1f2937;
+    padding-bottom: 40px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.mt-8 {
+    margin-top: 8px;
 }
 
 .container {
-    width: 100%;
     max-width: 600px;
-    padding: 20px;
-    background-color: #fff;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    border-radius: 8px;
-    margin: 20px 10px;
+    margin: 0 auto;
+    padding: 14px;
 }
 
-h1 {
+/* ========================================= */
+/* CABEÇALHO E BARRA DE TOTAIS               */
+/* ========================================= */
+.app-header {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    margin-bottom: 14px;
+}
+
+.app-header h1 {
+    font-size: 1.3rem;
+    color: #111827;
+    margin-bottom: 12px;
     text-align: center;
-    color: #007bff;
-    margin-bottom: 20px;
 }
 
-h2 {
-    color: #007bff;
-    border-bottom: 2px solid #007bff;
-    padding-bottom: 5px;
-    margin-top: 30px;
-}
-
-.history-info {
-    font-size: 0.9em;
-    color: #6c757d;
-    margin-bottom: 15px;
-}
-
-/* --- ESTILOS DA ÁREA DE INPUT --- */
-.input-area {
+.totals-bar {
     display: flex;
-    margin-bottom: 20px;
+    align-items: center;
+    justify-content: space-between;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
 }
 
-#itemNameInput {
-    flex-grow: 1;
-    padding: 10px;
-    border: 1px solid #ccc;
-    border-radius: 4px 0 0 4px;
-    font-size: 16px;
+.total-box {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
 }
 
-#addButton {
-    padding: 10px 15px;
-    background-color: #28a745;
-    color: white;
+.total-divider {
+    width: 1px;
+    height: 42px;
+    background: #cbd5e1;
+    margin: 0 8px;
+}
+
+.total-label {
+    font-size: 0.75rem;
+    color: #64748b;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.total-value {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 2px 0;
+}
+
+.cart-box .total-value {
+    color: #16a34a;
+}
+
+.total-sub, .hst-toggle {
+    font-size: 0.75rem;
+    color: #475569;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* ========================================= */
+/* BUSCA UNIFICADA E AUTOCOMPLETE            */
+/* ========================================= */
+.search-section {
+    position: relative;
+    margin-bottom: 18px;
+}
+
+.input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.input-wrapper input {
+    width: 100%;
+    padding: 14px 40px 14px 14px;
+    font-size: 1rem;
+    border: 2px solid #cbd5e1;
+    border-radius: 12px;
+    background: #ffffff;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.input-wrapper input:focus {
+    border-color: #2563eb;
+}
+
+.clear-btn {
+    position: absolute;
+    right: 12px;
+    background: #e2e8f0;
     border: none;
-    border-radius: 0 4px 4px 0;
+    border-radius: 50%;
+    width: 26px;
+    height: 26px;
+    font-size: 0.85rem;
+    color: #475569;
     cursor: pointer;
-    font-size: 16px;
-    transition: background-color 0.2s;
 }
 
-#addButton:hover {
-    background-color: #218838;
+/* Dropdown de Sugestões */
+.autocomplete-dropdown {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    margin-top: 6px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+    max-height: 320px;
+    overflow-y: auto;
+    z-index: 50;
 }
 
-/* --- NOVOS ESTILOS DA ÁREA DE FILTRO --- */
-.filter-area p {
-    font-size: 0.9em;
-    color: #6c757d;
-    margin: 0 0 8px 0;
-}
-
-#marketFilterArea {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px;
-    border: 1px solid #e9ecef;
-    border-radius: 4px;
-    margin-bottom: 20px;
-}
-
-.filter-market-tag {
-    /* Estilo base do botão/tag */
-    padding: 8px 12px;
-    background-color: #f8f9fa;
-    color: #333;
-    border: 1px solid #dee2e6;
-    border-radius: 20px; /* Borda mais arredondada para parecer um tag */
-    cursor: pointer;
-    font-size: 0.85em; /* Fonte menor para mobile */
-    transition: background-color 0.2s, border-color 0.2s;
-    user-select: none;
-    line-height: 1; /* Garante que o padding controle a altura */
-    min-width: 60px; /* Tamanho mínimo para ser fácil de clicar */
-    text-align: center;
-}
-
-.filter-market-tag:hover {
-    background-color: #e9ecef;
-    border-color: #adb5bd;
-}
-
-/* Estilo para o filtro ATIVO */
-.filter-market-tag.active {
-    background-color: #007bff;
-    color: white;
-    border-color: #0056b3;
-    font-weight: bold;
-}
-
-.filter-market-tag.active:hover {
-    background-color: #0056b3;
-}
-
-/* Estilo especial para o filtro "Sem Mercado" */
-.filter-market-tag.no-market {
-    background-color: #ffc107;
-    color: #333;
-    border-color: #e0a800;
-}
-.filter-market-tag.no-market.active {
-    background-color: #e0a800;
-    color: white;
-}
-/* --- FIM ESTILOS DA ÁREA DE FILTRO --- */
-
-
-/* --- ESTILOS DA LISTA PRINCIPAL --- */
-#shoppingList {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
-
-.shopping-item {
+.suggestion-item {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 15px 0;
-    border-bottom: 1px solid #eee;
+    padding: 12px 14px;
+    border-bottom: 1px solid #f1f5f9;
+    gap: 10px;
 }
 
-.shopping-item:last-child {
+.suggestion-item:last-child {
     border-bottom: none;
 }
 
-.item-info {
-    flex-grow: 1;
-    margin-right: 15px;
+.suggestion-info {
+    flex: 1;
+}
+
+.suggestion-title {
+    font-weight: 700;
+    font-size: 0.98rem;
+    color: #1e293b;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.suggestion-prices {
+    font-size: 0.8rem;
+    color: #475569;
+    margin-top: 4px;
+    line-height: 1.35;
+}
+
+.suggestion-add-btn {
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-weight: 700;
+    font-size: 0.88rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.suggestion-add-btn:disabled {
+    background: #e2e8f0;
+    color: #64748b;
+    cursor: not-allowed;
+}
+
+/* Ação para Item Inédito */
+.new-item-action {
+    background: #ffffff;
+    border: 1px dashed #93c5fd;
+    border-radius: 10px;
+    padding: 12px;
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.promo-only-flag {
+    font-size: 0.9rem;
+    color: #334155;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.primary-btn {
+    width: 100%;
+    padding: 12px;
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.98rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* ========================================= */
+/* LISTA DE COMPRAS E CARRINHO               */
+/* ========================================= */
+.section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.section-header h2 {
+    font-size: 1.05rem;
+    color: #334155;
+}
+
+.shopping-list, .cart-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.shopping-item {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-left: 4px solid #2563eb;
+}
+
+.shopping-item.promo-alert {
+    border-left-color: #f59e0b;
+    background: #fffbeb;
+}
+
+.item-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
 }
 
 .item-name {
-    font-size: 1.1em;
-    font-weight: bold;
-    display: block; 
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.badge-promo-only {
+    background: #fef3c7;
+    color: #b45309;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid #fcd34d;
+}
+
+.delete-item-btn {
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    font-size: 1.1rem;
+    padding: 2px 6px;
+    cursor: pointer;
 }
 
 .price-hint {
-    display: block; 
-    font-size: 0.9em;
-    color: #6c757d;
-    margin-top: 5px;
-    line-height: 1.4; 
-}
-
-.buy-button, .delete-button {
-    padding: 8px 12px;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 0.9em;
-    margin-left: 10px;
-    transition: background-color 0.2s;
-    flex-shrink: 0; /* Impede o encolhimento dos botões */
-}
-
-.delete-button {
-    background-color: #dc3545;
-    color: white;
-}
-
-.delete-button:hover {
-    background-color: #c82333;
+    font-size: 0.83rem;
+    color: #475569;
+    line-height: 1.4;
 }
 
 .buy-button {
-    background-color: #007bff;
-    color: white;
-}
-
-.buy-button:hover {
-    background-color: #0056b3;
-}
-
-/* --- ESTILOS DO HISTÓRICO DE PRODUTOS --- */
-#productHistoryArea {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 20px;
-}
-
-.product-tag-wrapper {
-    display: flex;
-    align-items: center;
-    margin-bottom: 5px;
-}
-
-.product-tag {
-    background-color: #e9ecef;
-    color: #495057;
-    padding: 6px 10px;
-    border-radius: 20px;
-    cursor: pointer;
-    font-size: 0.9em;
-    transition: background-color 0.2s;
-    display: flex;
-    align-items: center;
-    flex-grow: 1; 
-}
-
-.product-tag:hover:not(.disabled-tag) {
-    background-color: #dee2e6;
-}
-
-/* Esconde o checkbox real e ajusta o span para alinhamento */
-.product-tag input[type="checkbox"] {
-    margin-right: 5px;
-    pointer-events: all; 
-    cursor: pointer;
-}
-
-.product-tag span {
-    margin-left: 5px;
-    display: inline-block;
-    vertical-align: middle;
-}
-
-/* Estilo para itens que já estão na lista (desabilitado) */
-.disabled-tag {
-    opacity: 0.7;
-    background-color: #d1e7dd; 
-    color: #0f5132;
-    cursor: default;
-}
-
-.delete-history-btn {
-    background: none;
-    border: none;
-    color: #dc3545; 
-    cursor: pointer;
-    font-size: 1.1em;
-    padding: 5px;
-    margin-left: 10px;
-    opacity: 0.7;
-    transition: opacity 0.2s;
-    line-height: 1;
-}
-
-.delete-history-btn:hover {
-    opacity: 1;
-    color: #c82333;
-}
-
-/* --- ESTILOS DO MODAL --- */
-.modal {
-    display: none; 
-    position: fixed; 
-    z-index: 10; 
-    left: 0;
-    top: 0;
     width: 100%;
-    height: 100%;
-    overflow: auto;
-    background-color: rgba(0,0,0,0.4); 
-}
-
-.modal-content {
-    background-color: #fefefe;
-    margin: 15% auto;
-    padding: 20px;
-    border: 1px solid #888;
-    width: 80%; 
-    max-width: 400px;
+    padding: 12px;
+    background: #16a34a;
+    color: #ffffff;
+    border: none;
     border-radius: 8px;
-    position: relative;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
 }
 
-.modal-content label {
-    display: block;
-    margin-top: 15px;
-    font-weight: bold;
+/* Seção Carrinho */
+.cart-section {
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 2px solid #e2e8f0;
 }
 
-.modal-content input[type="number"],
-.modal-content input[type="text"] { 
-    width: 100%;
-    padding: 10px;
-    margin-top: 5px;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    box-sizing: border-box;
-}
-
-.modal-content button#confirmBuy { 
-    margin-top: 20px;
-    padding: 12px 20px;
-    background-color: #007bff;
-    color: white;
+.finish-btn {
+    background: #0f172a;
+    color: #ffffff;
     border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    width: 100%;
-    font-size: 1.1em;
-}
-
-.close-button {
-    color: #aaa;
-    float: right;
-    font-size: 28px;
-    font-weight: bold;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
     cursor: pointer;
 }
 
-.close-button:hover,
-.close-button:focus {
-    color: #000;
-    text-decoration: none;
-    cursor: pointer;
-}
-
-/* --- ESTILOS DO MODAL: CHECKBOXES DE MERCADO --- */
-#marketCheckboxes {
+.cart-item {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 12px;
     display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 10px; 
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    margin-top: 5px;
-    box-sizing: border-box;
-}
-
-.market-checkbox-wrapper {
-    display: flex;
+    justify-content: space-between;
     align-items: center;
-    padding: 5px 10px;
-    border-radius: 4px;
-    background-color: #f8f9fa;
+    gap: 10px;
+}
+
+.cart-item-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.cart-item-name {
+    font-weight: 700;
+    color: #475569;
+    text-decoration: line-through;
+}
+
+.cart-item-detail {
+    font-size: 0.82rem;
+    color: #16a34a;
+    font-weight: 600;
+}
+
+.undo-btn {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    color: #475569;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
     cursor: pointer;
-    transition: background-color 0.2s, border 0.2s;
-    user-select: none;
-    border: 1px solid transparent; 
 }
 
-/* Estilo para o mercado que está CHECADO/Selecionado */
-.market-checkbox-wrapper:has(input:checked) {
-    background-color: #d1e7dd;
-    border-color: #0f5132;
+/* ========================================= */
+/* MODAL DE COMPRA                           */
+/* ========================================= */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.65);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 100;
 }
 
-.market-checkbox-wrapper:hover {
-    background-color: #e9ecef;
+@media (min-width: 601px) {
+    .modal-overlay {
+        align-items: center;
+    }
 }
 
-.market-checkbox-input {
-    margin-right: 8px;
-    width: auto !important; 
-}
-
-.market-checkbox-label {
-    margin: 0;
-    font-weight: normal;
-    display: inline;
-    cursor: pointer;
-}
-
-/* Estilo para o botão auxiliar de adicionar novo mercado */
-.aux-market-btn {
-    background-color: #6c757d;
-    color: white;
-    padding: 8px 10px;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 0.9em;
+.modal-card {
+    background: #ffffff;
     width: 100%;
-    transition: background-color 0.2s;
-    margin-top: 5px; 
+    max-width: 500px;
+    border-radius: 18px 18px 0 0;
+    padding: 20px;
+    box-shadow: 0 -4px 25px rgba(0,0,0,0.2);
 }
 
-.aux-market-btn:hover {
-    background-color: #5a6268;
+@media (min-width: 601px) {
+    .modal-card {
+        border-radius: 16px;
+    }
 }
 
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
 
-/* --- OTIMIZAÇÃO PARA CELULARES (Responsividade) --- */
-@media (max-width: 600px) {
-    .container {
-        padding: 15px;
-    }
-    
-    h1 {
-        font-size: 1.5em;
-    }
-    
-    /* Empilha input e botão no mobile */
-    .input-area {
-        flex-direction: column; 
-        gap: 10px;
-    }
+.modal-header h3 {
+    font-size: 1.15rem;
+    color: #0f172a;
+}
 
-    /* Ajustes na lista principal */
-    .shopping-item {
-        flex-direction: column;
-        align-items: flex-start;
-        padding: 12px 10px;
-        gap: 8px; 
-    }
+.close-modal {
+    background: #f1f5f9;
+    border: none;
+    border-radius: 50%;
+    width: 32px;
+    height: 32px;
+    font-size: 1rem;
+    cursor: pointer;
+}
 
-    .buy-button, .delete-button {
-        width: 100%; /* Botões ocupam a largura total no mobile */
-        margin-left: 0;
-        margin-top: 5px;
-        padding: 10px;
-    }
-    
-    .modal-content {
-        margin: 5% auto; 
-        width: 90%;
-        padding: 15px; 
-    }
+.form-group {
+    margin-bottom: 14px;
+}
 
-    /* Quebra de coluna para o seletor de mercado em telas pequenas */
-    #marketCheckboxes {
-        flex-direction: column;
-        gap: 5px; 
-        padding: 10px;
-    }
-    
-    .market-checkbox-wrapper {
-        width: 100%;
-    }
+.form-group label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 6px;
+}
+
+.form-group input[type="number"],
+.form-group input[type="text"],
+.form-group select {
+    width: 100%;
+    padding: 12px;
+    font-size: 1.05rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.measure-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.measure-row input {
+    width: 38% !important;
+}
+
+.unit-pills {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+}
+
+.unit-pill {
+    flex: 1;
+    padding: 12px 4px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: #475569;
+    cursor: pointer;
+}
+
+.unit-pill.active {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #2563eb;
+}
+
+.unit-preview {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.82rem;
+    color: #2563eb;
+    font-weight: 600;
+}
+
+.checkbox-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: #f8fafc;
+    padding: 10px;
+    border-radius: 8px;
+}
+
+.toggle-label {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 0 !important;
+    font-weight: 600 !important;
+    cursor: pointer;
+}
+
+.modal-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.secondary-btn {
+    flex: 1;
+    padding: 13px;
+    background: #e2e8f0;
+    color: #334155;
+    border: none;
+    border-radius: 8px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.confirm-btn {
+    flex: 2;
+    padding: 13px;
+    background: #16a34a;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-weight: 700;
+    cursor: pointer;
 }
