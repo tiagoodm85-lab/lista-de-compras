@@ -1,810 +1,562 @@
-// script.js (Versão Final: Detalhes Salvos no Histórico de Preços e Correção de Duplicação)
+// =================================================================
+// REFERÊNCIAS DO FIRESTORE (SDK v8.10.0)
+// =================================================================
+const PRODUCTS_COLLECTION = db.collection('produtos');
+const SHOPPING_LIST_COLLECTION = db.collection('lista_atual');
+const MARKETS_COLLECTION = db.collection('mercados');
 
 // =================================================================
-// 1. IMPORTAÇÕES DO FIREBASE
+// ESTADO EM MEMÓRIA (Cache local para busca instantânea)
 // =================================================================
-
-// Importa todas as funções e constantes necessárias do arquivo 'firebase.js'.
-// Isso permite que o código interaja com o banco de dados Firestore.
-import {
-    // Referências às coleções (tabelas) no banco de dados.
-    PRODUCTS_COLLECTION, SHOPPING_LIST_COLLECTION, MARKETS_COLLECTION,
-    // Funções do Firestore usadas para buscar, criar, atualizar e monitorar dados.
-    doc, onSnapshot, query, orderBy, where, limit,
-    addDoc, updateDoc, deleteDoc, serverTimestamp, getDocs
-} from './firebase.js';
+let catalogCache = new Map(); // nomeNormalizado -> dados do produto
+let activeListNames = new Set(); // nomes atualmente na lista_atual
+let currentPendingDocs = []; // documentos da lista pendente
+let currentCartDocs = []; // documentos marcados como no carrinho
+let selectedUnit = 'un';
 
 // =================================================================
-// 2. VARIÁVEIS DE ESTADO E REFERÊNCIAS DOM
+// ELEMENTOS DO DOM
 // =================================================================
-
-// 'Map' é um objeto para armazenar o histórico de preços dos produtos (cache). 
-// Chave: nome do item (minúsculo), Valor: dados do preço.
-const productCache = new Map();
-// Array para armazenar a lista de todos os mercados disponíveis.
-let marketListCache = []; 
-
-// 'Set' é um objeto que armazena apenas valores únicos. 
-// Usado para rastrear rapidamente quais itens estão ativos na lista de compras (prevenir duplicação).
-let activeShoppingItems = new Set();
-// Variável para armazenar o nome do mercado que o usuário seleciona no modal de compra.
-let selectedMarket = null; 
-
-// Variável que armazena o filtro de mercado atualmente ativo na lista principal. 'TODOS' é o padrão.
-let currentFilterMarket = 'TODOS'; 
-
-// --- Referências da Interface (DOM) ---
-// Obtém os elementos HTML pelo seu 'id' para que o JavaScript possa manipulá-los.
-const shoppingListUI = document.getElementById('shoppingList');
 const itemNameInput = document.getElementById('itemNameInput');
-const addButton = document.getElementById('addButton');
-const productHistoryUI = document.getElementById('productHistoryArea');
-const marketFilterAreaUI = document.getElementById('marketFilterArea'); // Área de filtro
+const clearSearchBtn = document.getElementById('clearSearchBtn');
+const autocompleteDropdown = document.getElementById('autocompleteDropdown');
+const newItemAction = document.getElementById('newItemAction');
+const newItemPromoOnly = document.getElementById('newItemPromoOnly');
+const addNewButton = document.getElementById('addNewButton');
 
-// --- Referências do Modal de Compra ---
+const shoppingListUI = document.getElementById('shoppingList');
+const pendingCountUI = document.getElementById('pendingCount');
+const cartSection = document.getElementById('cartSection');
+const cartListUI = document.getElementById('cartList');
+const cartCountUI = document.getElementById('cartCount');
+const finishShoppingBtn = document.getElementById('finishShoppingBtn');
+
+const listForecastTotalUI = document.getElementById('listForecastTotal');
+const listForecastNoteUI = document.getElementById('listForecastNote');
+const cartRealTotalUI = document.getElementById('cartRealTotal');
+const hstCheckbox = document.getElementById('hstCheckbox');
+
+// Modal Elements
 const buyModal = document.getElementById('buyModal');
+const closeModalBtn = document.getElementById('closeModalBtn');
+const cancelModalBtn = document.getElementById('cancelModalBtn');
+const buyForm = document.getElementById('buyForm');
+const modalProductTitle = document.getElementById('modalProductTitle');
+const modalItemId = document.getElementById('modalItemId');
 const modalItemName = document.getElementById('modalItemName');
-const priceInput = document.getElementById('priceInput');
-const marketCheckboxesUI = document.getElementById('marketCheckboxes'); 
-const promoCheckbox = document.getElementById('promoCheckbox');
-const confirmBuyButton = document.getElementById('confirmBuy');
-const closeButton = document.querySelector('.close-button'); // Usa 'querySelector' para encontrar o primeiro elemento com essa classe.
-const newMarketArea = document.getElementById('newMarketArea');
-const newMarketInput = document.getElementById('newMarketInput');
-const addNewMarketBtn = document.getElementById('addNewMarketBtn'); 
-const purchaseDetailsInput = document.getElementById('purchaseDetailsInput'); // Campo de Detalhes da Compra no Modal
-
-// Variáveis de estado do modal: armazena o ID e o nome do item que está sendo comprado.
-let currentItemId = null;
-let currentItemName = null;
-// Variáveis para armazenar as funções de 'unsubscribe' dos listeners do Firebase. 
-// Isso permite parar de monitorar as coleções quando necessário (bom para performance).
-let unsubscribeShoppingList = null;
-let unsubscribeMarkets = null;
-
+const modalPriceInput = document.getElementById('modalPriceInput');
+const modalMeasureQty = document.getElementById('modalMeasureQty');
+const unitPills = document.querySelectorAll('.unit-pill');
+const unitPreviewHint = document.getElementById('unitPreviewHint');
+const modalMarketSelect = document.getElementById('modalMarketSelect');
+const modalNewMarketInput = document.getElementById('modalNewMarketInput');
+const modalIsPromo = document.getElementById('modalIsPromo');
+const modalSoNaPromo = document.getElementById('modalSoNaPromo');
 
 // =================================================================
-// 3. FUNÇÕES AUXILIARES
+// UTILITÁRIOS DE NORMALIZAÇÃO E CÁLCULO DE UNIDADE
 // =================================================================
+const normalizeStr = (str) => (str || '').trim().toLowerCase();
 
-/**
- * Capitaliza a primeira letra de uma string.
- * @param {string} s - A string a ser capitalizada.
- */
-const capitalize = (s) => {
-    // Se a string for nula ou vazia, retorna vazio.
-    if (!s) return '';
-    // Pega a primeira letra, transforma em maiúscula, e junta com o resto da string (do segundo caractere em diante).
-    return s.charAt(0).toUpperCase() + s.slice(1);
+const capitalize = (str) => {
+    if (!str) return '';
+    return str.charAt(0).toUpperCase() + str.slice(1);
 };
 
-/**
- * Retorna o nome do melhor mercado regular de um item.
- * @param {string} itemName - Nome do item.
- * @returns {string} - Nome do mercado (em minúsculo) ou 'SEM_MERCADO'.
- */
-const getBestRegularMarket = (itemName) => {
-    // Busca os dados do item no cache local.
-    const productData = productCache.get(itemName);
-    // Retorna o nome do melhor mercado regular ou 'SEM_MERCADO' se o item não tiver histórico.
-    return productData?.melhorMercadoRegular || 'SEM_MERCADO'; 
+// Converte preço total + medida para base padronizada (100g, 100ml ou 1un)
+const calculateNormalizedUnit = (price, qty, unit) => {
+    const p = parseFloat(price) || 0;
+    const q = parseFloat(qty) || 1;
+    if (p <= 0 || q <= 0) return { unitPrice: 0, baseLabel: unit };
+
+    if (unit === 'g') {
+        return { unitPrice: (p / q) * 100, baseLabel: '100g' };
+    }
+    if (unit === 'kg') {
+        return { unitPrice: p / (q * 10), baseLabel: '100g' };
+    }
+    if (unit === 'ml') {
+        return { unitPrice: (p / q) * 100, baseLabel: '100ml' };
+    }
+    if (unit === 'L') {
+        return { unitPrice: p / (q * 10), baseLabel: '100ml' };
+    }
+    return { unitPrice: p / q, baseLabel: 'un' };
 };
 
-/**
- * Formata as dicas de melhor preço (Regular e Promoção) do histórico para exibição.
- * Inclui os detalhes da compra (quantidade/peso) para contexto.
- * @param {object} productData - Dados do produto do Firestore.
- * @returns {string} - HTML formatado com as dicas de preço.
- */
-const formatPriceHint = (productData) => {
-    let regularHint = '';
-    let promoHint = '';
-    const currency = 'CAD$'; // Define a moeda.
-
-    if (productData) {
-        // --- Lógica de Preço Regular ---
-        const regularPrice = productData.melhorPrecoRegular;
-        const regularMarket = productData.melhorMercadoRegular;
-        const regularDetail = productData.melhorDetalheRegular; // Novo: Detalhe da compra regular.
-        
-        // Verifica se existe um preço regular válido (não nulo, não infinito).
-        if (regularPrice !== undefined && regularPrice !== null && regularPrice !== Infinity) {
-            const formattedPrice = regularPrice.toFixed(2); // Formata o preço com 2 casas decimais.
-            const detailText = regularDetail ? ` (${regularDetail})` : ''; // Adiciona o detalhe se existir.
-            regularHint = `Regular: ${currency} ${formattedPrice}${detailText} (${capitalize(regularMarket)})`;
-        }
-
-        // --- Lógica de Preço Promoção ---
-        const promoPrice = productData.melhorPrecoPromo;
-        const promoMarket = productData.melhorMercadoPromo;
-        const promoDetail = productData.melhorDetalhePromo; // Novo: Detalhe da compra em promoção.
-        
-        // Verifica se existe um preço de promoção válido.
-        if (promoPrice !== undefined && promoPrice !== null && promoPrice !== Infinity) {
-            const formattedPrice = promoPrice.toFixed(2);
-            const detailText = promoDetail ? ` (${promoDetail})` : ''; // Adiciona o detalhe se existir.
-            promoHint = `Promoção: ${currency} ${formattedPrice}${detailText} (${capitalize(promoMarket)})`;
-        }
-    }
-
-    let bestPriceHint = '';
-    
-    // Constrói a string final de dica de preço.
-    if (regularHint) {
-        bestPriceHint += regularHint;
-    }
-    
-    // Adiciona uma quebra de linha HTML (<br>) se houver os dois tipos de preço.
-    if (regularHint && promoHint) {
-        bestPriceHint += '<br>';
-    }
-    
-    if (promoHint) {
-        bestPriceHint += promoHint;
-    }
-
-    // Adiciona um aviso se não houver histórico de preço regular.
-    if (!regularHint) {
-        bestPriceHint += (bestPriceHint ? '<br>' : '') + 'Sem histórico regular.';
-    }
-
-    return bestPriceHint;
+const formatDateShort = (timestamp) => {
+    if (!timestamp || !timestamp.toDate) return '';
+    const d = timestamp.toDate();
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 };
 
-/**
- * Fecha e limpa o modal de compra (janela pop-up).
- */
-const closeBuyModal = () => {
-    buyModal.style.display = 'none'; // Esconde o modal.
-    // Limpa todas as variáveis de estado e campos do formulário do modal.
-    currentItemId = null;
-    currentItemName = null;
-    priceInput.value = '';
-    marketCheckboxesUI.innerHTML = '';
-    selectedMarket = null;
-    promoCheckbox.checked = false;
-    purchaseDetailsInput.value = ''; // NOVO: Limpa o campo de detalhes da compra.
-    
-    newMarketArea.style.display = 'none';
-    newMarketInput.value = '';
-    addNewMarketBtn.style.display = 'block'; // Garante que o botão 'Adicionar Novo Mercado' reapareça.
+// Monta o texto resumo de preços (Melhor Promo, Melhor Normal e Último)
+const buildPriceSummaryHTML = (product) => {
+    if (!product) return 'Novo item. Sem histórico de preço.';
+
+    const parts = [];
+
+    if (product.melhorPrecoPromo && product.melhorPrecoPromo !== Infinity) {
+        const unitTxt = product.melhorUnitPromo ? ` ($${product.melhorUnitPromo.toFixed(2)}/${product.baseLabel || 'un'})` : '';
+        parts.push(`🏷️ <strong>Promo:</strong> $${product.melhorPrecoPromo.toFixed(2)}${unitTxt} (${product.melhorMercadoPromo})`);
+    }
+
+    if (product.melhorPrecoNormal && product.melhorPrecoNormal !== Infinity) {
+        parts.push(`💵 <strong>Normal:</strong> $${product.melhorPrecoNormal.toFixed(2)} (${product.melhorMercadoNormal})`);
+    } else if (product.melhorPreco && product.melhorPreco !== Infinity && parts.length === 0) {
+        parts.push(`⭐ <strong>Melhor:</strong> $${product.melhorPreco.toFixed(2)} (${product.melhorMercado})`);
+    }
+
+    if (product.ultimoPreco) {
+        const dt = formatDateShort(product.dataUltimaCompra);
+        const dtTxt = dt ? ` - ${dt}` : '';
+        parts.push(`🕒 <strong>Último:</strong> $${product.ultimoPreco.toFixed(2)} (${product.ultimoMercado}${dtTxt})`);
+    }
+
+    return parts.length > 0 ? parts.join('<br>') : 'Sem histórico de preço registrado.';
 };
 
 // =================================================================
-// 4. FUNÇÕES DE MANIPULAÇÃO DO FIREBASE
+// CARREGAMENTO DO CATÁLOGO MESTRE (PARA AUTOCOMPLETE E PREVISÃO)
 // =================================================================
-
-/**
- * Deleta um item do histórico de produtos (coleção PRODUCTS_COLLECTION).
- * @param {string} productName - Nome do produto a ser deletado.
- */
-const deleteProductFromHistory = async (productName) => {
-    // Pede uma confirmação ao usuário antes de deletar.
-    if (!confirm(`Tem certeza que deseja excluir '${capitalize(productName)}' permanentemente do histórico de preços?`)) {
-        return; // Sai da função se o usuário cancelar.
-    }
-
+const loadCatalogCache = async () => {
     try {
-        // Cria uma consulta para encontrar o documento do produto pelo nome.
-        const q = query(PRODUCTS_COLLECTION, where('nome', '==', productName), limit(1));
-        const itemSnapshot = await getDocs(q); // Executa a consulta.
-
-        if (!itemSnapshot.empty) {
-            // Se o item for encontrado, obtém a referência do documento e o deleta.
-            const docRef = doc(PRODUCTS_COLLECTION, itemSnapshot.docs[0].id);
-            await deleteDoc(docRef);
-            alert(`'${capitalize(productName)}' excluído do histórico com sucesso.`);
-        } else {
-            alert("Item não encontrado no histórico.");
-        }
+        const snapshot = await PRODUCTS_COLLECTION.orderBy('nome').get();
+        catalogCache.clear();
+        snapshot.forEach((doc) => {
+            const data = doc.data();
+            catalogCache.set(normalizeStr(data.nome), { id: doc.id, ...data });
+        });
+        renderShoppingAndCart();
     } catch (error) {
-        console.error("Erro ao deletar item do histórico:", error);
-        alert("Não foi possível excluir o item do histórico.");
+        console.error('Erro ao carregar catálogo de produtos:', error);
     }
 };
 
-/**
- * Abre o modal de compra e carrega os mercados.
- * @param {string} itemId - ID do item na lista de compras (SHOPPING_LIST_COLLECTION).
- * @param {string} itemName - Nome do item.
- */
-const openBuyModal = async (itemId, itemName) => {
-    // Armazena o ID e o nome do item que será processado no modal.
-    currentItemId = itemId;
-    currentItemName = itemName;
-    modalItemName.textContent = `Registrar compra de: ${capitalize(itemName)}`;
+// =================================================================
+// BUSCA UNIFICADA & AUTOCOMPLETE INTELIGENTE
+// =================================================================
+const handleSearchInput = () => {
+    const raw = itemNameInput.value;
+    const query = normalizeStr(raw);
 
-    await loadMarketsToSelect(); // Chama a função para renderizar os checkboxes de mercado.
-
-    // Limpa e reseta todos os campos do modal.
-    priceInput.value = '';
-    promoCheckbox.checked = false;
-    purchaseDetailsInput.value = ''; // NOVO: Garante que os detalhes estejam limpos.
-    
-    newMarketArea.style.display = 'none';
-    addNewMarketBtn.style.display = 'block';
-    selectedMarket = null;
-
-    buyModal.style.display = 'block'; // Mostra o modal.
-};
-
-/**
- * Deleta um item da lista de compras (SHOPPING_LIST_COLLECTION).
- * @param {string} itemId - ID do item na lista de compras.
- */
-const deleteItem = async (itemId) => {
-    try {
-        const itemRef = doc(SHOPPING_LIST_COLLECTION, itemId); // Obtém a referência do documento.
-        await deleteDoc(itemRef); // Deleta o documento do Firestore.
-    } catch (error) {
-        console.error("Erro ao deletar item:", error);
-        alert("Não foi possível deletar o item.");
-    }
-};
-
-/**
- * Adiciona um item à lista de compras principal, prevenindo duplicação.
- */
-const addItem = async () => {
-    const itemName = itemNameInput.value.trim(); // Pega o nome do item e remove espaços extras.
-    if (!itemName) return; // Se o campo estiver vazio, para a função.
-
-    const normalizedName = itemName.toLowerCase(); // Normaliza o nome (tudo em minúsculo) para comparação e salvamento.
-
-    // Verifica se o item JÁ existe na lista usando o Set (activeShoppingItems).
-    if (activeShoppingItems.has(normalizedName)) {
-        alert(`O item '${capitalize(normalizedName)}' já está na sua lista de compras.`);
-        itemNameInput.value = '';
+    if (!query) {
+        clearSearchBtn.classList.add('hidden');
+        autocompleteDropdown.classList.add('hidden');
+        newItemAction.classList.add('hidden');
         return;
     }
 
-    try {
-        // Adiciona um novo documento na coleção da lista de compras.
-        await addDoc(SHOPPING_LIST_COLLECTION, {
-            nome: normalizedName,
-            timestamp: serverTimestamp(), // Usa o timestamp do servidor para ordenação e registro.
-        });
-        itemNameInput.value = ''; // Limpa o campo de input.
-    } catch (error) {
-        console.error("Erro ao adicionar item:", error);
-        alert("Não foi possível adicionar o item à lista.");
-    }
-};
+    clearSearchBtn.classList.remove('hidden');
 
-/**
- * Adiciona um item do histórico (productName) de volta para a lista de compras.
- * @param {string} productName - Nome do produto a ser adicionado.
- */
-const addFromHistory = async (productName) => {
-    // CORREÇÃO: Verifica se o item JÁ está ativo para prevenir duplicação caso o usuário clique rápido.
-    if (activeShoppingItems.has(productName)) {
-        console.warn(`Item '${capitalize(productName)}' já está na lista. Adição cancelada.`);
-        return false;
-    }
-
-    try {
-        // Adiciona um novo item à lista de compras.
-        await addDoc(SHOPPING_LIST_COLLECTION, {
-            nome: productName, // O nome já está normalizado (minúsculo) ao ser pego do histórico.
-            timestamp: serverTimestamp(),
-        });
-        return true;
-    } catch (error) {
-        console.error("Erro ao adicionar do histórico:", error);
-        alert("Não foi possível adicionar o item do histórico. Verifique sua conexão.");
-        return false;
-    }
-};
-
-/**
- * Carrega os mercados do Firestore e os renderiza como checkboxes de seleção única no modal.
- */
-const loadMarketsToSelect = async () => {
-    marketCheckboxesUI.innerHTML = ''; // Limpa os checkboxes antigos.
-    selectedMarket = null; // Reseta o mercado selecionado.
-    
-    // Itera sobre a lista de mercados armazenada em cache.
-    marketListCache.forEach((marketName) => {
-        // Cria um ID único para o checkbox.
-        const marketId = `market-${marketName.replace(/\s/g, '-')}`;
-
-        // Cria o wrapper (div) para organizar o checkbox e o label.
-        const wrapper = document.createElement('div');
-        wrapper.className = 'market-checkbox-wrapper';
-
-        // Cria o elemento input (checkbox).
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.id = marketId;
-        checkbox.value = marketName;
-        checkbox.className = 'market-checkbox-input';
-
-        // Cria o elemento label.
-        const label = document.createElement('label');
-        label.htmlFor = marketId;
-        label.textContent = capitalize(marketName);
-        label.className = 'market-checkbox-label';
-
-        // Lógica de seleção única:
-        checkbox.addEventListener('change', (e) => {
-            if (e.target.checked) {
-                selectedMarket = marketName; // Armazena o mercado selecionado.
-                // Itera sobre TODOS os checkboxes e desmarca todos, exceto o que foi clicado.
-                marketCheckboxesUI.querySelectorAll('.market-checkbox-input').forEach(cb => {
-                    if (cb !== checkbox) {
-                        cb.checked = false;
-                    }
-                });
-                // Esconde a área de "Adicionar Novo Mercado".
-                newMarketArea.style.display = 'none';
-                addNewMarketBtn.style.display = 'block';
-                newMarketInput.value = '';
-            } else {
-                selectedMarket = null; // Se desmarcar o único selecionado, reseta.
-            }
-        });
-
-        // Adiciona o checkbox e o label ao wrapper, e o wrapper à área de checkboxes.
-        wrapper.appendChild(checkbox);
-        wrapper.appendChild(label);
-        marketCheckboxesUI.appendChild(wrapper);
+    const matches = [];
+    catalogCache.forEach((prod, key) => {
+        if (key.includes(query)) {
+            matches.push(prod);
+        }
     });
+
+    autocompleteDropdown.innerHTML = '';
+    if (matches.length > 0) {
+        autocompleteDropdown.classList.remove('hidden');
+        matches.forEach((prod) => {
+            const normName = normalizeStr(prod.nome);
+            const alreadyInList = activeListNames.has(normName);
+            const promoBadge = prod.soNaPromo ? `<span class="badge-promo-only">🎯 Só na promo</span>` : '';
+
+            const div = document.createElement('div');
+            div.className = 'suggestion-item';
+            div.innerHTML = `
+                <div class="suggestion-info">
+                    <div class="suggestion-title">${capitalize(prod.nome)} ${promoBadge}</div>
+                    <div class="suggestion-prices">${buildPriceSummaryHTML(prod)}</div>
+                </div>
+                <button class="suggestion-add-btn" ${alreadyInList ? 'disabled' : ''}>
+                    ${alreadyInList ? 'Na lista' : '+ Lista'}
+                </button>
+            `;
+
+            const btn = div.querySelector('.suggestion-add-btn');
+            if (!alreadyInList) {
+                btn.addEventListener('click', () => addItemToShoppingList(normName));
+            }
+
+            autocompleteDropdown.appendChild(div);
+        });
+    } else {
+        autocompleteDropdown.classList.add('hidden');
+    }
+
+    const exactExists = catalogCache.has(query);
+    if (!exactExists) {
+        newItemAction.classList.remove('hidden');
+        addNewButton.textContent = `+ Adicionar "${raw.trim()}" à lista`;
+    } else {
+        newItemAction.classList.add('hidden');
+    }
 };
 
-/**
- * Processa a confirmação de compra, registra o preço/mercado/detalhe e remove o item da lista.
- */
-const confirmBuyHandler = async () => {
-    const pricePaidStr = priceInput.value;
-    const isPromo = promoCheckbox.checked;
-    // Converte o preço para número, trocando ',' por '.' para garantir o parse correto.
-    const pricePaid = parseFloat(pricePaidStr.replace(',', '.')); 
-    // Obtém o detalhe da compra do campo de input (Ex: '2kg', '10un').
-    const purchaseDetails = purchaseDetailsInput.value.trim(); 
+itemNameInput.addEventListener('input', handleSearchInput);
 
-    if (!pricePaid || pricePaid <= 0) {
-        alert("Por favor, insira um preço válido.");
-        return;
-    }
+clearSearchBtn.addEventListener('click', () => {
+    itemNameInput.value = '';
+    handleSearchInput();
+    itemNameInput.focus();
+});
 
-    let marketName = selectedMarket; // Começa assumindo que um mercado existente foi selecionado.
+const addItemToShoppingList = async (normalizedName, isPromoOnlyFlag = false) => {
+    if (!normalizedName || activeListNames.has(normalizedName)) return;
 
-    // 1. Lógica para NOVO MERCADO
-    if (newMarketArea.style.display === 'block') {
-        let newMarketInputTrimmed = newMarketInput.value.trim();
-        
-        if (!newMarketInputTrimmed) {
-            alert("Por favor, insira o nome do novo mercado.");
-            return;
-        }
-
-        marketName = newMarketInputTrimmed.toLowerCase(); // Normaliza o nome do novo mercado.
-        
-        try {
-            // Adiciona o novo mercado à coleção de mercados.
-            await addDoc(MARKETS_COLLECTION, {
-                nome: marketName,
-                timestamp: serverTimestamp(),
-            });
-            // O listener de mercados irá automaticamente atualizar o cache e os filtros.
-        } catch (error) {
-            console.error("Erro ao adicionar novo mercado:", error);
-            alert("Não foi possível adicionar o novo mercado. Tente novamente.");
-            return;
-        }
-
-    } else if (!marketName) { // 2. Verifica se algum mercado (existente) foi selecionado
-        alert("Por favor, selecione ou adicione um mercado.");
-        return;
-    }
-    
-    // 3. REGISTRO DA COMPRA NO HISTÓRICO (PRODUCTS_COLLECTION)
     try {
-        // Consulta o histórico para ver se o produto já existe.
-        const itemRefQuery = query(PRODUCTS_COLLECTION, where('nome', '==', currentItemName), limit(1));
-        const itemSnapshot = await getDocs(itemRefQuery);
-        // Cria um objeto para armazenar os campos a serem atualizados.
-        let updateFields = { ultimaCompra: serverTimestamp() };
-
-        if (!itemSnapshot.empty) {
-            // O produto já existe no histórico: ATUALIZAÇÃO.
-            const productDocRef = doc(PRODUCTS_COLLECTION, itemSnapshot.docs[0].id);
-            const productData = itemSnapshot.docs[0].data();
-            
-            // Se for promoção e o preço pago for MENOR que o melhor preço de promoção atual:
-            const currentPromoPrice = productData.melhorPrecoPromo || Infinity;
-            if (isPromo && pricePaid < currentPromoPrice) {
-                updateFields.melhorPrecoPromo = pricePaid;
-                updateFields.melhorMercadoPromo = marketName;
-                updateFields.melhorDetalhePromo = purchaseDetails; // NOVO: Salva o detalhe da compra.
-            }
-
-            // Se for preço regular e o preço pago for MENOR que o melhor preço regular atual:
-            const currentRegularPrice = productData.melhorPrecoRegular || Infinity;
-            if (!isPromo && pricePaid < currentRegularPrice) {
-                updateFields.melhorPrecoRegular = pricePaid;
-                updateFields.melhorMercadoRegular = marketName;
-                updateFields.melhorDetalheRegular = purchaseDetails; // NOVO: Salva o detalhe da compra.
-            }
-
-            await updateDoc(productDocRef, updateFields); // Executa a atualização no Firestore.
-        } else {
-            // O produto não existe no histórico: CRIAÇÃO.
-            const productData = {
-                nome: currentItemName,
-                // Define os campos com base se é promoção ou não.
-                melhorPrecoPromo: isPromo ? pricePaid : null,
-                melhorMercadoPromo: isPromo ? marketName : null,
-                melhorDetalhePromo: isPromo ? purchaseDetails : null, // NOVO: Detalhe
-                melhorPrecoRegular: !isPromo ? pricePaid : null,
-                melhorMercadoRegular: !isPromo ? marketName : null,
-                melhorDetalheRegular: !isPromo ? purchaseDetails : null, // NOVO: Detalhe
-                ultimaCompra: serverTimestamp()
+        if (!catalogCache.has(normalizedName) && isPromoOnlyFlag) {
+            const newProd = {
+                nome: normalizedName,
+                soNaPromo: true,
+                melhorPrecoPromo: Infinity,
+                melhorPrecoNormal: Infinity
             };
-            await addDoc(PRODUCTS_COLLECTION, productData); // Adiciona o novo registro.
+            const ref = await PRODUCTS_COLLECTION.add(newProd);
+            catalogCache.set(normalizedName, { id: ref.id, ...newProd });
         }
 
-        // 4. REMOVE ITEM DA LISTA DE COMPRAS ATUAL
-        if (currentItemId) {
-            const shoppingItemRef = doc(SHOPPING_LIST_COLLECTION, currentItemId);
-            await deleteDoc(shoppingItemRef); // Deleta o item da lista (foi comprado!).
-        }
+        await SHOPPING_LIST_COLLECTION.add({
+            nome: normalizedName,
+            noCarrinho: false,
+            precoCarrinho: 0,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+        });
 
-        priceInput.blur(); // Remove o foco do input.
-        closeBuyModal(); // Fecha o modal.
+        itemNameInput.value = '';
+        newItemPromoOnly.checked = false;
+        handleSearchInput();
     } catch (error) {
-        console.error("Erro ao registrar compra:", error);
-        alert("Não foi possível registrar a compra. Verifique sua conexão.");
+        console.error('Erro ao adicionar item:', error);
+        alert('Erro ao adicionar item na lista.');
     }
 };
+
+addNewButton.addEventListener('click', () => {
+    const norm = normalizeStr(itemNameInput.value);
+    if (norm) {
+        addItemToShoppingList(norm, newItemPromoOnly.checked);
+    }
+});
 
 // =================================================================
-// 5. FUNÇÕES DE RENDERIZAÇÃO E LISTENERS (FIREBASE & UI)
+// REAL-TIME LISTENER DA LISTA DE COMPRAS E CÁLCULO DE TOTAIS
 // =================================================================
+SHOPPING_LIST_COLLECTION.orderBy('timestamp').onSnapshot((snapshot) => {
+    activeListNames.clear();
+    currentPendingDocs = [];
+    currentCartDocs = [];
 
-/**
- * Renderiza os botões/tags de filtro de mercado.
- */
-const renderMarketFilters = () => {
-    marketFilterAreaUI.innerHTML = ''; // Limpa os filtros existentes.
-    
-    // Cria uma lista de todos os mercados, começando com a opção 'TODOS'.
-    let allMarkets = ['TODOS', ...marketListCache]; 
-    
-    allMarkets.forEach(market => {
-        // Ignora a chave interna 'SEM_MERCADO' na interface (o usuário não precisa ver isso).
-        if (market === 'SEM_MERCADO') return;
+    snapshot.forEach((doc) => {
+        const data = { id: doc.id, ...doc.data() };
+        const normName = normalizeStr(data.nome);
+        activeListNames.add(normName);
 
-        const tag = document.createElement('div');
-        tag.className = 'filter-market-tag';
-        tag.textContent = capitalize(market).replace('_', ' '); // Exibe o nome capitalizado.
-        tag.dataset.market = market; // Armazena o valor do filtro como um atributo de dado.
-
-        // Adiciona a classe 'active' se este for o filtro selecionado.
-        if (market === currentFilterMarket) {
-            tag.classList.add('active');
-        }
-
-        tag.addEventListener('click', () => {
-            // Se o mercado clicado for diferente do atual:
-            if (currentFilterMarket !== market) {
-                currentFilterMarket = market; // Define o novo filtro.
-                // Dispara a re-renderização da lista de compras para aplicar o novo filtro.
-                setupShoppingListListener(); 
-            }
-            // Re-renderiza os próprios filtros para atualizar o estado 'active' (cor de fundo).
-            renderMarketFilters();
-        });
-
-        marketFilterAreaUI.appendChild(tag);
-    });
-};
-
-/**
- * Configura o listener do Firestore para os Mercados (MARKETS_COLLECTION).
- */
-const setupMarketsListener = () => {
-    // Se já houver um listener ativo, o cancela.
-    if (unsubscribeMarkets) {
-        unsubscribeMarkets();
-    }
-
-    // Cria uma consulta que ordena os mercados por nome.
-    const q = query(MARKETS_COLLECTION, orderBy('nome'));
-    
-    // onSnapshot: Monitora a coleção em tempo real.
-    unsubscribeMarkets = onSnapshot(q, (snapshot) => {
-        marketListCache = []; // Limpa o cache.
-        snapshot.forEach(doc => {
-            // Adiciona o nome de cada mercado ao cache.
-            marketListCache.push(doc.data().nome);
-        });
-        
-        // Renderiza os botões de filtro na interface.
-        renderMarketFilters(); 
-
-    }, (error) => {
-        console.error("Erro no Listener de Mercados:", error);
-    });
-};
-
-/**
- * Configura o listener do Firestore para o Histórico de Produtos (PRODUCTS_COLLECTION).
- */
-const setupProductHistoryListener = () => {
-    // Consulta o histórico de produtos ordenado por nome.
-    const q = query(PRODUCTS_COLLECTION, orderBy('nome'));
-    
-    // onSnapshot: Monitora a coleção em tempo real.
-    onSnapshot(q, (snapshot) => {
-        productCache.clear(); // Limpa o cache de produtos.
-        snapshot.forEach(doc => {
-            const product = { ...doc.data(), id: doc.id };
-            // Armazena cada produto no cache usando o nome como chave.
-            productCache.set(product.nome, product);
-        });
-        
-        // Dispara a re-renderização de outras partes que dependem do histórico.
-        renderProductHistory(activeShoppingItems); 
-        setupShoppingListListener(); // Garante que a lista principal reflita os novos preços.
-        renderMarketFilters(); // Garante que filtros sejam atualizados.
-        
-
-    }, (error) => {
-        console.error("Erro no Listener do Histórico de Produtos:", error);
-    });
-};
-
-/**
- * Renderiza os itens do histórico de produtos na UI.
- * @param {Set<string>} activeItems - Nomes dos itens que estão atualmente na lista de compras.
- */
-const renderProductHistory = (activeItems) => {
-    
-    productHistoryUI.innerHTML = ''; // Limpa a área do histórico.
-    
-    // Converte o Map de cache para um Array e o ordena alfabeticamente.
-    const sortedProducts = Array.from(productCache.values()).sort((a, b) => a.nome.localeCompare(b.nome));
-
-    sortedProducts.forEach((product) => {
-        const productName = product.nome;
-        // Verifica se o item do histórico já está na lista ativa.
-        const isItemActive = activeItems.has(productName);
-
-        // Cria a estrutura HTML (wrapper, label/tag, e botão de exclusão).
-        const tag = document.createElement('div');
-        tag.className = 'product-tag-wrapper';
-        
-        const label = document.createElement('label');
-        label.className = 'product-tag';
-
-        // Desabilita a tag (muda a cor) se o item já estiver na lista.
-        if (isItemActive) {
-            label.classList.add('disabled-tag');
-        }
-
-        const displayName = capitalize(productName);
-        const checkboxDisabledAttr = isItemActive ? 'disabled' : '';
-        const checkboxCheckedAttr = isItemActive ? 'checked' : '';
-
-        // Monta o HTML interno do label (checkbox + nome).
-        label.innerHTML = `
-            <input type="checkbox" ${checkboxDisabledAttr} ${checkboxCheckedAttr}>
-            <span>${displayName}</span>
-        `;
-        
-        // Listener de clique para adicionar o item à lista.
-        label.addEventListener('click', async (e) => {
-            // Se o clique foi no botão de exclusão, ignora esta função.
-            if (e.target.closest('.delete-history-btn')) {
-                return;
-            }
-
-            e.preventDefault(); // Impede o comportamento padrão do label/checkbox (que pode causar problemas).
-            
-            // Verifica o estado ATUAL antes de tentar adicionar.
-            if (activeItems.has(productName)) {
-                return; 
-            }
-            
-            // Tenta adicionar o item.
-            await addFromHistory(productName);
-            // O listener do Firestore cuidará de desabilitar o checkbox após a confirmação do banco.
-        });
-        
-        // Cria o botão de exclusão do histórico.
-        const deleteButton = document.createElement('button');
-        deleteButton.className = 'delete-history-btn';
-        deleteButton.innerHTML = '🗑️';
-        deleteButton.title = `Excluir '${displayName}' do histórico de preços`;
-        deleteButton.onclick = (e) => {
-            e.stopPropagation(); // Impede que o clique no botão de excluir ative a função de clique do label (acima).
-            deleteProductFromHistory(productName);
-        };
-        
-        // Adiciona os elementos à área do histórico.
-        tag.appendChild(label);
-        tag.appendChild(deleteButton);
-        productHistoryUI.appendChild(tag);
-    });
-};
-
-
-/**
- * Configura o listener principal do Firestore para a Lista de Compras Atual (SHOPPING_LIST_COLLECTION).
- * Aplica o filtro e ordena no lado do cliente.
- */
-const setupShoppingListListener = () => {
-    // Cancela o listener anterior, se houver.
-    if (unsubscribeShoppingList) {
-        unsubscribeShoppingList(); 
-    }
-
-    // Consulta básica para a coleção da lista de compras (sem filtros iniciais no Firestore).
-    const q = query(SHOPPING_LIST_COLLECTION); 
-
-    // onSnapshot: Monitora a coleção em tempo real.
-    unsubscribeShoppingList = onSnapshot(q, (snapshot) => {
-
-        let shoppingItems = [];
-        const currentActiveItems = new Set();
-        
-        // Processa todos os documentos da lista de compras.
-        snapshot.docs.forEach(doc => {
-            const item = { ...doc.data(), id: doc.id }; // Cria um objeto com os dados do item e seu ID.
-            shoppingItems.push(item);
-            currentActiveItems.add(item.nome); // Adiciona o nome ao Set de itens ativos.
-        });
-        activeShoppingItems = currentActiveItems; // Atualiza o estado global de itens ativos.
-
-        // 1. FILTRAGEM (Lógica de Filtro no Cliente)
-        if (currentFilterMarket !== 'TODOS') {
-             shoppingItems = shoppingItems.filter(item => {
-                const bestMarket = getBestRegularMarket(item.nome);
-                
-                // Define as condições para que o item apareça:
-                const isCurrentMarket = bestMarket === currentFilterMarket;
-                const isNoMarketItem = bestMarket === 'SEM_MERCADO';
-
-                // O item aparece se for do mercado selecionado OU se não tiver mercado/histórico.
-                return isCurrentMarket || isNoMarketItem;
-             });
-        }
-        
-        // 2. ORDENAÇÃO POR MELHOR MERCADO REGULAR
-        shoppingItems.sort((a, b) => {
-            const marketA = getBestRegularMarket(a.nome);
-            const marketB = getBestRegularMarket(b.nome);
-            
-            // Prioridade 1: SEM MERCADO vai para o final.
-            if (marketA === 'SEM_MERCADO' && marketB !== 'SEM_MERCADO') return 1;
-            if (marketA !== 'SEM_MERCADO' && marketB === 'SEM_MERCADO') return -1;
-            
-            // Prioridade 2: Ordem Alfabética por nome do Mercado.
-            if (marketA < marketB) return -1;
-            if (marketA > marketB) return 1;
-
-            // Prioridade 3: Ordem Alfabética por Nome do Item (para itens no mesmo mercado).
-            if (a.nome < b.nome) return -1;
-            if (a.nome > b.nome) return 1;
-
-            return 0; // Se forem iguais, mantém a ordem.
-        });
-
-
-        // 3. RENDERIZAÇÃO DA LISTA FILTRADA E ORDENADA
-        shoppingListUI.innerHTML = ''; // Limpa a lista na interface.
-        
-        if (shoppingItems.length === 0) {
-            // Caso especial: Lista vazia após filtragem.
-            const message = document.createElement('li');
-            message.className = 'shopping-item';
-            
-            if (currentFilterMarket === 'TODOS') {
-                message.innerHTML = `<div class="item-info"><span class="item-name">🎉 Lista vazia! Que tal adicionar algo?</span></div>`;
-            } else {
-                 message.innerHTML = `<div class="item-info"><span class="item-name">✅ Nada para comprar no ${capitalize(currentFilterMarket)}.</span></div>`;
-            }
-            shoppingListUI.appendChild(message);
+        if (data.noCarrinho) {
+            currentCartDocs.push(data);
         } else {
-             // Itera sobre a lista de itens filtrada e ordenada.
-             shoppingItems.forEach((item) => {
-                const itemId = item.id;
-                const itemName = item.nome;
-                const itemNameDisplay = capitalize(itemName);
-                
-                const productData = productCache.get(itemName);
-                const bestPriceHint = formatPriceHint(productData); // Obtém a dica de preço (agora inclui os detalhes).
-                const bestMarket = getBestRegularMarket(itemName);
-
-                const li = document.createElement('li');
-                li.id = `item-${itemId}`;
-                li.className = 'shopping-item';
-                
-                // Adiciona uma classe especial para estilização (marcação visual) de itens sem histórico.
-                if (bestMarket === 'SEM_MERCADO') {
-                     li.classList.add('no-market-item');
-                }
-
-                // Monta a estrutura HTML do item da lista.
-                li.innerHTML = `
-                    <div class="item-info">
-                        <span class="item-name">${itemNameDisplay}</span>
-                        <span class="price-hint">${bestPriceHint}</span>
-                    </div>
-                    <button class="delete-button" onclick="deleteItem('${itemId}')">Remover / Comprei</button>
-                    <button class="buy-button" onclick="markAsBought('${itemId}', '${itemName}')">Ajustar</button>
-                `;
-
-                shoppingListUI.appendChild(li);
-            });
+            currentPendingDocs.push(data);
         }
-        
-        // É crucial re-renderizar o histórico aqui para garantir que os checkboxes
-        // de itens recém-adicionados fiquem desabilitados (status "ativo/desabilitado").
-        renderProductHistory(activeShoppingItems);
-
-    }, (error) => {
-        console.error("Erro no Listener principal do Firestore:", error);
-        shoppingListUI.innerHTML = `<li style="color: red;">Erro ao carregar a lista de compras.</li>`;
     });
+
+    renderShoppingAndCart();
+    if (!autocompleteDropdown.classList.contains('hidden')) {
+        handleSearchInput();
+    }
+});
+
+const renderShoppingAndCart = () => {
+    shoppingListUI.innerHTML = '';
+    pendingCountUI.textContent = currentPendingDocs.length;
+
+    let forecastSum = 0;
+    let unpricedCount = 0;
+
+    currentPendingDocs.forEach((item) => {
+        const normName = normalizeStr(item.nome);
+        const prod = catalogCache.get(normName);
+
+        const refPrice = prod?.ultimoPreco || prod?.melhorPrecoPromo || prod?.melhorPrecoNormal || prod?.melhorPreco;
+        if (refPrice && refPrice !== Infinity) {
+            forecastSum += refPrice;
+        } else {
+            unpricedCount++;
+        }
+
+        const isPromoOnly = prod?.soNaPromo === true;
+        const li = document.createElement('li');
+        li.className = `shopping-item ${isPromoOnly ? 'promo-alert' : ''}`;
+
+        li.innerHTML = `
+            <div class="item-top-row">
+                <div>
+                    <span class="item-name">${capitalize(item.nome)}</span>
+                    ${isPromoOnly ? '<span class="badge-promo-only">🎯 Só na promo</span>' : ''}
+                </div>
+                <button class="delete-item-btn" title="Remover da lista">✕</button>
+            </div>
+            <div class="price-hint">${buildPriceSummaryHTML(prod)}</div>
+            <button class="buy-button">Comprei!</button>
+        `;
+
+        li.querySelector('.delete-item-btn').addEventListener('click', () => {
+            SHOPPING_LIST_COLLECTION.doc(item.id).delete();
+        });
+
+        li.querySelector('.buy-button').addEventListener('click', () => {
+            openBuyModal(item.id, normName);
+        });
+
+        shoppingListUI.appendChild(li);
+    });
+
+    listForecastTotalUI.textContent = `$${forecastSum.toFixed(2)}`;
+    listForecastNoteUI.textContent = unpricedCount > 0 
+        ? `${currentPendingDocs.length} itens (${unpricedCount} sem preço)`
+        : `${currentPendingDocs.length} itens`;
+
+    cartListUI.innerHTML = '';
+    cartCountUI.textContent = currentCartDocs.length;
+
+    if (currentCartDocs.length > 0) {
+        cartSection.classList.remove('hidden');
+    } else {
+        cartSection.classList.add('hidden');
+    }
+
+    let cartSum = 0;
+    currentCartDocs.forEach((item) => {
+        const paid = parseFloat(item.precoCarrinho) || 0;
+        cartSum += paid;
+
+        const li = document.createElement('li');
+        li.className = 'cart-item';
+        li.innerHTML = `
+            <div class="cart-item-info">
+                <span class="cart-item-name">${capitalize(item.nome)}</span>
+                <span class="cart-item-detail">$${paid.toFixed(2)} • ${item.mercadoCarrinho || ''}</span>
+            </div>
+            <button class="undo-btn">Desfazer</button>
+        `;
+
+        li.querySelector('.undo-btn').addEventListener('click', () => {
+            SHOPPING_LIST_COLLECTION.doc(item.id).update({
+                noCarrinho: false,
+                precoCarrinho: 0
+            });
+        });
+
+        cartListUI.appendChild(li);
+    });
+
+    const finalCartTotal = hstCheckbox.checked ? cartSum * 1.13 : cartSum;
+    cartRealTotalUI.textContent = `$${finalCartTotal.toFixed(2)}`;
 };
 
+hstCheckbox.addEventListener('change', renderShoppingAndCart);
+
+finishShoppingBtn.addEventListener('click', async () => {
+    if (!confirm('Finalizar compra? Os itens no carrinho serão removidos da lista e os não comprados continuarão pendentes.')) {
+        return;
+    }
+    const batch = db.batch();
+    currentCartDocs.forEach((item) => {
+        batch.delete(SHOPPING_LIST_COLLECTION.doc(item.id));
+    });
+    await batch.commit();
+});
+
 // =================================================================
-// 6. CONFIGURAÇÃO DOS EVENT LISTENERS INICIAIS
+// MODAL DE REGISTRO DE COMPRA (MERCADOS, MEDIDAS E PROMOÇÃO)
 // =================================================================
+const loadMarketsDropdown = async () => {
+    const snapshot = await MARKETS_COLLECTION.orderBy('nome').get();
+    modalMarketSelect.innerHTML = '<option value="">-- Selecione o mercado --</option>';
 
-// Expõe funções globais: permite que as funções JavaScript sejam chamadas
-// diretamente a partir dos atributos 'onclick="..."' no código HTML.
-window.markAsBought = openBuyModal;
-window.deleteItem = deleteItem;
-
-// Garante que o bloco de inicialização seja executado apenas uma vez.
-if (!window.isShoppingListInitialized) {
-
-    // --- Listeners para Adicionar Item ---
-    // Ouve o clique no botão "Adicionar à Lista".
-    addButton.addEventListener('click', addItem);
-    // Ouve a tecla 'Enter' no campo de nome e chama a função de adicionar.
-    itemNameInput.addEventListener('keyup', (event) => {
-        if (event.key === 'Enter') addItem();
+    snapshot.forEach((doc) => {
+        const m = doc.data().nome;
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        modalMarketSelect.appendChild(opt);
     });
 
-    // --- Listeners do Modal ---
-    // Ouve o clique no botão "Confirmar" do modal.
-    confirmBuyButton.addEventListener('click', confirmBuyHandler);
-    // Ouve o clique no botão "X" de fechar.
-    closeButton.addEventListener('click', closeBuyModal);
-    // Ouve o clique em qualquer lugar da janela. Se o clique for no fundo (fora do modal), fecha o modal.
-    window.addEventListener('click', (event) => {
-        if (event.target === buyModal) {
-            closeBuyModal();
+    const newOpt = document.createElement('option');
+    newOpt.value = '__NEW__';
+    newOpt.textContent = '+ Cadastrar novo mercado...';
+    modalMarketSelect.appendChild(newOpt);
+};
+
+modalMarketSelect.addEventListener('change', () => {
+    if (modalMarketSelect.value === '__NEW__') {
+        modalNewMarketInput.classList.remove('hidden');
+        modalNewMarketInput.required = true;
+        modalNewMarketInput.focus();
+    } else {
+        modalNewMarketInput.classList.add('hidden');
+        modalNewMarketInput.required = false;
+    }
+});
+
+unitPills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+        unitPills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        selectedUnit = pill.dataset.unit;
+        updateUnitPreview();
+    });
+});
+
+const updateUnitPreview = () => {
+    const { unitPrice, baseLabel } = calculateNormalizedUnit(
+        modalPriceInput.value,
+        modalMeasureQty.value,
+        selectedUnit
+    );
+    unitPreviewHint.textContent = `Custo unitário: $${unitPrice.toFixed(2)} / ${baseLabel}`;
+};
+
+modalPriceInput.addEventListener('input', updateUnitPreview);
+modalMeasureQty.addEventListener('input', updateUnitPreview);
+
+const openBuyModal = async (itemId, normName) => {
+    await loadMarketsDropdown();
+
+    const prod = catalogCache.get(normName);
+
+    modalItemId.value = itemId;
+    modalItemName.value = normName;
+    modalProductTitle.textContent = `Comprei: ${capitalize(normName)}`;
+    modalPriceInput.value = '';
+    modalNewMarketInput.value = '';
+    modalNewMarketInput.classList.add('hidden');
+    modalIsPromo.checked = false;
+    modalSoNaPromo.checked = prod?.soNaPromo || false;
+
+    const savedQty = prod?.ultimaMedidaQtd || 1;
+    const savedUnit = prod?.ultimaMedidaUnidade || 'un';
+    modalMeasureQty.value = savedQty;
+    selectedUnit = savedUnit;
+
+    unitPills.forEach((p) => {
+        p.classList.toggle('active', p.dataset.unit === savedUnit);
+    });
+
+    if (prod?.ultimoMercado) {
+        modalMarketSelect.value = prod.ultimoMercado;
+    }
+
+    updateUnitPreview();
+    buyModal.classList.remove('hidden');
+    modalPriceInput.focus();
+};
+
+const closeBuyModal = () => {
+    buyModal.classList.add('hidden');
+};
+
+closeModalBtn.addEventListener('click', closeBuyModal);
+cancelModalBtn.addEventListener('click', closeBuyModal);
+
+buyForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const itemId = modalItemId.value;
+    const normName = modalItemName.value;
+    const pricePaid = parseFloat(modalPriceInput.value);
+    const measureQty = parseFloat(modalMeasureQty.value) || 1;
+    const isPromo = modalIsPromo.checked;
+    const soNaPromo = modalSoNaPromo.checked;
+
+    if (isNaN(pricePaid) || pricePaid <= 0) {
+        alert('Informe um valor válido.');
+        return;
+    }
+
+    let marketName = modalMarketSelect.value;
+    if (marketName === '__NEW__') {
+        marketName = modalNewMarketInput.value.trim();
+        if (!marketName) {
+            alert('Digite o nome do novo mercado.');
+            return;
         }
-    });
-
-    // --- Listener para o botão de 'Adicionar Novo Mercado' ---
-    addNewMarketBtn.addEventListener('click', () => {
-        newMarketArea.style.display = 'block'; // Mostra o campo de novo mercado.
-        addNewMarketBtn.style.display = 'none'; // Esconde o botão.
-        newMarketInput.focus(); // Coloca o cursor no novo campo.
-        
-        // Desmarca todos os checkboxes existentes.
-        marketCheckboxesUI.querySelectorAll('.market-checkbox-input').forEach(cb => {
-            cb.checked = false;
+        await MARKETS_COLLECTION.add({
+            nome: marketName,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
         });
-        selectedMarket = null; // Reseta o mercado selecionado.
-    });
+    }
 
-    // --- Inicialização dos Listeners do Firebase ---
-    // Inicia a escuta dos mercados.
-    setupMarketsListener(); 
-    // Inicia a escuta do histórico de produtos (que por sua vez, inicia a lista de compras).
-    setupProductHistoryListener(); 
-    
-    // Marca a inicialização como concluída.
-    window.isShoppingListInitialized = true;
+    const { unitPrice, baseLabel } = calculateNormalizedUnit(pricePaid, measureQty, selectedUnit);
 
-} else {
-    // Mensagem de aviso se o código tentar inicializar duas vezes.
-    console.warn("Inicialização de listeners bloqueada.");
-}
+    try {
+        await SHOPPING_LIST_COLLECTION.doc(itemId).update({
+            noCarrinho: true,
+            precoCarrinho: pricePaid,
+            mercadoCarrinho: marketName
+        });
+
+        const existingProd = catalogCache.get(normName);
+        const now = firebase.firestore.FieldValue.serverTimestamp();
+
+        const updatePayload = {
+            nome: normName,
+            ultimoPreco: pricePaid,
+            ultimoPrecoUnitario: unitPrice,
+            ultimoMercado: marketName,
+            ultimaCompraEmPromo: isPromo,
+            dataUltimaCompra: now,
+            ultimaMedidaQtd: measureQty,
+            ultimaMedidaUnidade: selectedUnit,
+            baseLabel: baseLabel,
+            soNaPromo: soNaPromo
+        };
+
+        if (existingProd) {
+            if (isPromo) {
+                const currentBestPromoUnit = existingProd.melhorUnitPromo || Infinity;
+                if (unitPrice < currentBestPromoUnit) {
+                    updatePayload.melhorPrecoPromo = pricePaid;
+                    updatePayload.melhorUnitPromo = unitPrice;
+                    updatePayload.melhorMercadoPromo = marketName;
+                }
+            } else {
+                const currentBestNormalUnit = existingProd.melhorUnitNormal || Infinity;
+                if (unitPrice < currentBestNormalUnit) {
+                    updatePayload.melhorPrecoNormal = pricePaid;
+                    updatePayload.melhorUnitNormal = unitPrice;
+                    updatePayload.melhorMercadoNormal = marketName;
+                }
+            }
+
+            await PRODUCTS_COLLECTION.doc(existingProd.id).update(updatePayload);
+        } else {
+            if (isPromo) {
+                updatePayload.melhorPrecoPromo = pricePaid;
+                updatePayload.melhorUnitPromo = unitPrice;
+                updatePayload.melhorMercadoPromo = marketName;
+                updatePayload.melhorPrecoNormal = Infinity;
+                updatePayload.melhorUnitNormal = Infinity;
+            } else {
+                updatePayload.melhorPrecoNormal = pricePaid;
+                updatePayload.melhorUnitNormal = unitPrice;
+                updatePayload.melhorMercadoNormal = marketName;
+                updatePayload.melhorPrecoPromo = Infinity;
+                updatePayload.melhorUnitPromo = Infinity;
+            }
+
+            await PRODUCTS_COLLECTION.add(updatePayload);
+        }
+
+        await loadCatalogCache();
+        closeBuyModal();
+    } catch (error) {
+        console.error('Erro ao registrar compra:', error);
+        alert('Erro ao salvar compra.');
+    }
+});
+
+// Inicialização
+loadCatalogCache();
