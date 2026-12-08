@@ -185,6 +185,21 @@ body {
     line-height: 1.35;
 }
 
+.suggestion-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.suggestion-edit-btn {
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
 .suggestion-add-btn {
     background: #2563eb;
     color: #ffffff;
@@ -286,6 +301,26 @@ body {
     color: #0f172a;
 }
 
+.item-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.edit-item-btn, .delete-item-btn {
+    background: transparent;
+    border: none;
+    color: #64748b;
+    font-size: 1.05rem;
+    padding: 4px 6px;
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+.edit-item-btn:hover, .delete-item-btn:hover {
+    background: #f1f5f9;
+}
+
 .badge-promo-only {
     background: #fef3c7;
     color: #b45309;
@@ -294,15 +329,6 @@ body {
     padding: 2px 7px;
     border-radius: 6px;
     border: 1px solid #fcd34d;
-}
-
-.delete-item-btn {
-    background: transparent;
-    border: none;
-    color: #94a3b8;
-    font-size: 1.1rem;
-    padding: 2px 6px;
-    cursor: pointer;
 }
 
 .price-hint {
@@ -380,7 +406,7 @@ body {
 }
 
 /* ========================================= */
-/* MODAL DE COMPRA                           */
+/* MODAIS (COMPRA E EDIÇÃO DE NOME)          */
 /* ========================================= */
 .modal-overlay {
     position: fixed;
@@ -456,6 +482,18 @@ body {
     border: 1px solid #cbd5e1;
     border-radius: 8px;
     background: #ffffff;
+}
+
+.merge-hint {
+    display: block;
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
 }
 
 .measure-row {
