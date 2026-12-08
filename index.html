@@ -72,7 +72,7 @@
         </section>
     </div>
 
-    <!-- Modal Visual de Registro de Compra (Substitui os prompts nativos) -->
+    <!-- Modal Visual de Registro de Compra -->
     <div id="buyModal" class="modal-overlay hidden">
         <div class="modal-card">
             <div class="modal-header">
@@ -156,24 +156,44 @@
         </div>
     </div>
 
-    <!-- 1. SDKs do Firebase (Versão V8.10.0 - Caminho oficial /firebasejs/) -->
+    <!-- Modal Visual de Edição / Unificação de Nome de Produto -->
+    <div id="editNameModal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>✏️ Corrigir Nome do Produto</h3>
+                <button id="closeEditModalBtn" class="close-modal">✕</button>
+            </div>
+
+            <form id="editNameForm">
+                <input type="hidden" id="editOldName">
+                <input type="hidden" id="editListDocId">
+
+                <div class="form-group">
+                    <label for="editNewNameInput">Novo nome padronizado</label>
+                    <input 
+                        type="text" 
+                        id="editNewNameInput" 
+                        placeholder="Ex: macarrão espaguete" 
+                        autocomplete="off"
+                        required
+                    >
+                    <small id="editMergeHint" class="merge-hint hidden"></small>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" id="cancelEditModalBtn" class="secondary-btn">Cancelar</button>
+                    <button type="submit" class="confirm-btn">Salvar Correção</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 1. SDKs do Firebase (Versão V8.10.0) -->
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
 
-    <!-- 2. Inicialização do Firebase (MANTENHA O SEU BLOCO firebaseConfig ORIGINAL AQUI) -->
-    <script>
-        const firebaseConfig = {
-            apiKey: "AIzaSyC5vHvRVvhtOOZjXfanQyibodcN4z8NYrE",
-            authDomain: "lista-de-compras-399c7.firebaseapp.com",
-            projectId: "lista-de-compras-399c7",
-            storageBucket: "lista-de-compras-399c7.firebasestorage.app",
-            messagingSenderId: "255177223099",
-            appId: "1:255177223099:web:ce583b7412fe7dddceb29e"
-        };
-
-        firebase.initializeApp(firebaseConfig);
-        const db = firebase.firestore();
-    </script>
+    <!-- 2. Chaves e Inicialização isoladas no arquivo firebase.js -->
+    <script src="firebase.js"></script>
 
     <!-- 3. Lógica Principal do App -->
     <script src="script.js"></script>
