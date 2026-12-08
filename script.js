@@ -36,7 +36,7 @@ const listForecastNoteUI = document.getElementById('listForecastNote');
 const cartRealTotalUI = document.getElementById('cartRealTotal');
 const hstCheckbox = document.getElementById('hstCheckbox');
 
-// Modal Elements
+// Modal Compra Elements
 const buyModal = document.getElementById('buyModal');
 const closeModalBtn = document.getElementById('closeModalBtn');
 const cancelModalBtn = document.getElementById('cancelModalBtn');
@@ -53,10 +53,25 @@ const modalNewMarketInput = document.getElementById('modalNewMarketInput');
 const modalIsPromo = document.getElementById('modalIsPromo');
 const modalSoNaPromo = document.getElementById('modalSoNaPromo');
 
+// Modal Edição de Nome Elements
+const editNameModal = document.getElementById('editNameModal');
+const closeEditModalBtn = document.getElementById('closeEditModalBtn');
+const cancelEditModalBtn = document.getElementById('cancelEditModalBtn');
+const editNameForm = document.getElementById('editNameForm');
+const editOldNameInput = document.getElementById('editOldName');
+const editListDocIdInput = document.getElementById('editListDocId');
+const editNewNameInput = document.getElementById('editNewNameInput');
+const editMergeHint = document.getElementById('editMergeHint');
+
 // =================================================================
 // UTILITÁRIOS DE NORMALIZAÇÃO E CÁLCULO DE UNIDADE
 // =================================================================
 const normalizeStr = (str) => (str || '').trim().toLowerCase();
+
+// Remove acentos e cedilha apenas para comparação de busca (ex: "pão" -> "pao", "açúcar" -> "acucar")
+const stripAccents = (str) => {
+    return normalizeStr(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+};
 
 const capitalize = (str) => {
     if (!str) return '';
@@ -121,20 +136,18 @@ const buildPriceSummaryHTML = (product) => {
 // =================================================================
 const loadCatalogCache = async () => {
     try {
-        // Busca todos os documentos sem orderBy no Firestore para não omitir itens antigos sem campo indexado
         const snapshot = await PRODUCTS_COLLECTION.get();
         const rawList = [];
 
         snapshot.forEach((doc) => {
             const data = doc.data();
-            const rawName = data.nome || doc.id; // Fallback para doc.id caso registro antigo não tenha campo 'nome'
+            const rawName = data.nome || doc.id;
             const normName = normalizeStr(rawName);
             if (normName) {
                 rawList.push({ id: doc.id, nome: normName, ...data });
             }
         });
 
-        // Ordena alfabeticamente no JavaScript
         rawList.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
         catalogCache.clear();
@@ -143,17 +156,21 @@ const loadCatalogCache = async () => {
         });
 
         renderShoppingAndCart();
+        if (!autocompleteDropdown.classList.contains('hidden')) {
+            handleSearchInput();
+        }
     } catch (error) {
         console.error('Erro ao carregar catálogo de produtos:', error);
     }
 };
 
 // =================================================================
-// BUSCA UNIFICADA & AUTOCOMPLETE INTELIGENTE
+// BUSCA UNIFICADA & AUTOCOMPLETE INTELIGENTE (INSENSÍVEL A ACENTOS)
 // =================================================================
 const handleSearchInput = () => {
     const raw = itemNameInput.value;
     const query = normalizeStr(raw);
+    const queryNoAccents = stripAccents(raw);
 
     if (!query) {
         clearSearchBtn.classList.add('hidden');
@@ -164,9 +181,10 @@ const handleSearchInput = () => {
 
     clearSearchBtn.classList.remove('hidden');
 
+    // Filtra ignorando acentos ("pao" encontra "pão" e "pão" encontra "pao")
     const matches = [];
     catalogCache.forEach((prod, key) => {
-        if (key.includes(query)) {
+        if (stripAccents(key).includes(queryNoAccents)) {
             matches.push(prod);
         }
     });
@@ -186,14 +204,21 @@ const handleSearchInput = () => {
                     <div class="suggestion-title">${capitalize(prod.nome)} ${promoBadge}</div>
                     <div class="suggestion-prices">${buildPriceSummaryHTML(prod)}</div>
                 </div>
-                <button class="suggestion-add-btn" ${alreadyInList ? 'disabled' : ''}>
-                    ${alreadyInList ? 'Na lista' : '+ Lista'}
-                </button>
+                <div class="suggestion-actions">
+                    <button class="suggestion-edit-btn" title="Corrigir nome no catálogo">✏️</button>
+                    <button class="suggestion-add-btn" ${alreadyInList ? 'disabled' : ''}>
+                        ${alreadyInList ? 'Na lista' : '+ Lista'}
+                    </button>
+                </div>
             `;
 
-            const btn = div.querySelector('.suggestion-add-btn');
+            div.querySelector('.suggestion-edit-btn').addEventListener('click', () => {
+                openEditNameModal(normName, '');
+            });
+
+            const addBtn = div.querySelector('.suggestion-add-btn');
             if (!alreadyInList) {
-                btn.addEventListener('click', () => addItemToShoppingList(normName));
+                addBtn.addEventListener('click', () => addItemToShoppingList(normName));
             }
 
             autocompleteDropdown.appendChild(div);
@@ -202,7 +227,16 @@ const handleSearchInput = () => {
         autocompleteDropdown.classList.add('hidden');
     }
 
-    const exactExists = catalogCache.has(query);
+    // Verifica se já existe exatamente (com ou sem acento) antes de exibir "+ Adicionar Novo"
+    let exactExists = catalogCache.has(query);
+    if (!exactExists) {
+        catalogCache.forEach((_, key) => {
+            if (stripAccents(key) === queryNoAccents) {
+                exactExists = true;
+            }
+        });
+    }
+
     if (!exactExists) {
         newItemAction.classList.remove('hidden');
         addNewButton.textContent = `+ Adicionar "${raw.trim()}" à lista`;
@@ -311,11 +345,18 @@ const renderShoppingAndCart = () => {
                     <span class="item-name">${capitalize(item.nome)}</span>
                     ${isPromoOnly ? '<span class="badge-promo-only">🎯 Só na promo</span>' : ''}
                 </div>
-                <button class="delete-item-btn" title="Remover da lista">✕</button>
+                <div class="item-row-actions">
+                    <button class="edit-item-btn" title="Corrigir nome">✏️</button>
+                    <button class="delete-item-btn" title="Remover da lista">✕</button>
+                </div>
             </div>
             <div class="price-hint">${buildPriceSummaryHTML(prod)}</div>
             <button class="buy-button">Comprei!</button>
         `;
+
+        li.querySelector('.edit-item-btn').addEventListener('click', () => {
+            openEditNameModal(normName, item.id);
+        });
 
         li.querySelector('.delete-item-btn').addEventListener('click', () => {
             SHOPPING_LIST_COLLECTION.doc(item.id).delete();
@@ -382,6 +423,117 @@ finishShoppingBtn.addEventListener('click', async () => {
         batch.delete(SHOPPING_LIST_COLLECTION.doc(item.id));
     });
     await batch.commit();
+});
+
+// =================================================================
+// MODAL DE EDIÇÃO E UNIFICAÇÃO DE NOMES (CATÁLOGO + LISTA)
+// =================================================================
+const openEditNameModal = (oldNormName, listDocId = '') => {
+    editOldNameInput.value = oldNormName;
+    editListDocIdInput.value = listDocId;
+    editNewNameInput.value = capitalize(oldNormName);
+    editMergeHint.classList.add('hidden');
+    editNameModal.classList.remove('hidden');
+    editNewNameInput.focus();
+    editNewNameInput.select();
+};
+
+const closeEditNameModal = () => {
+    editNameModal.classList.add('hidden');
+};
+
+closeEditModalBtn.addEventListener('click', closeEditNameModal);
+cancelEditModalBtn.addEventListener('click', closeEditNameModal);
+
+// Avisa em tempo real se o novo nome já existe no catálogo (para unificação)
+editNewNameInput.addEventListener('input', () => {
+    const oldNorm = normalizeStr(editOldNameInput.value);
+    const newNorm = normalizeStr(editNewNameInput.value);
+
+    if (newNorm && newNorm !== oldNorm && catalogCache.has(newNorm)) {
+        editMergeHint.textContent = `⚠️ "${capitalize(newNorm)}" já existe no catálogo! Ao salvar, os históricos de preço serão unificados mantendo os menores valores.`;
+        editMergeHint.classList.remove('hidden');
+    } else {
+        editMergeHint.classList.add('hidden');
+    }
+});
+
+editNameForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const oldNorm = normalizeStr(editOldNameInput.value);
+    const newNorm = normalizeStr(editNewNameInput.value);
+    const listDocId = editListDocIdInput.value;
+
+    if (!newNorm || newNorm === oldNorm) {
+        closeEditNameModal();
+        return;
+    }
+
+    try {
+        const oldProd = catalogCache.get(oldNorm);
+        const targetProd = catalogCache.get(newNorm);
+
+        // 1. Atualiza ou unifica na coleção 'produtos'
+        if (oldProd && targetProd) {
+            const mergedData = { ...targetProd };
+            delete mergedData.id;
+
+            const oldBestPromo = oldProd.melhorUnitPromo || Infinity;
+            const targetBestPromo = targetProd.melhorUnitPromo || Infinity;
+            if (oldBestPromo < targetBestPromo) {
+                mergedData.melhorPrecoPromo = oldProd.melhorPrecoPromo;
+                mergedData.melhorUnitPromo = oldProd.melhorUnitPromo;
+                mergedData.melhorMercadoPromo = oldProd.melhorMercadoPromo;
+            }
+
+            const oldBestNormal = oldProd.melhorUnitNormal || Infinity;
+            const targetBestNormal = targetProd.melhorUnitNormal || Infinity;
+            if (oldBestNormal < targetBestNormal) {
+                mergedData.melhorPrecoNormal = oldProd.melhorPrecoNormal;
+                mergedData.melhorUnitNormal = oldProd.melhorUnitNormal;
+                mergedData.melhorMercadoNormal = oldProd.melhorMercadoNormal;
+            }
+
+            if (!mergedData.ultimoPreco && oldProd.ultimoPreco) {
+                mergedData.ultimoPreco = oldProd.ultimoPreco;
+                mergedData.ultimoMercado = oldProd.ultimoMercado;
+                mergedData.dataUltimaCompra = oldProd.dataUltimaCompra;
+            }
+
+            if (oldProd.soNaPromo) mergedData.soNaPromo = true;
+
+            await PRODUCTS_COLLECTION.doc(targetProd.id).update(mergedData);
+            await PRODUCTS_COLLECTION.doc(oldProd.id).delete();
+        } else if (oldProd && !targetProd) {
+            await PRODUCTS_COLLECTION.doc(oldProd.id).update({ nome: newNorm });
+        }
+
+        // 2. Atualiza todos os documentos com o nome antigo na 'lista_atual'
+        const listSnap = await SHOPPING_LIST_COLLECTION.where('nome', '==', oldNorm).get();
+        const batch = db.batch();
+        let updatedInList = false;
+
+        listSnap.forEach((doc) => {
+            if (activeListNames.has(newNorm) && doc.id !== listDocId) {
+                batch.delete(doc.ref);
+            } else {
+                batch.update(doc.ref, { nome: newNorm });
+            }
+            updatedInList = true;
+        });
+
+        if (!updatedInList && listDocId) {
+            batch.update(SHOPPING_LIST_COLLECTION.doc(listDocId), { nome: newNorm });
+        }
+
+        await batch.commit();
+        await loadCatalogCache();
+        closeEditNameModal();
+    } catch (error) {
+        console.error('Erro ao renomear produto:', error);
+        alert('Erro ao salvar a alteração do nome.');
+    }
 });
 
 // =================================================================
