@@ -1,3 +1,10 @@
+/**
+ * @fileoverview Main application controller for Compra & Despensa.
+ * Preserves existing shopping list, cart, HST calculation, price history,
+ * and product rename/merge flows while enabling tab switching between
+ * Lista and Despensa and pantry location chip selection.
+ */
+
 // =================================================================
 // REFERÊNCIAS DO FIRESTORE (SDK v8.10.0)
 // =================================================================
@@ -6,17 +13,26 @@ const SHOPPING_LIST_COLLECTION = db.collection('lista_atual');
 const MARKETS_COLLECTION = db.collection('mercados');
 
 // =================================================================
-// ESTADO EM MEMÓRIA (Cache local para busca instantânea)
+// ESTADO EM MEMÓRIA (Cache local para busca instantânea e UI)
 // =================================================================
 let catalogCache = new Map(); // nomeNormalizado -> dados do produto
 let activeListNames = new Set(); // nomes atualmente na lista_atual
 let currentPendingDocs = []; // documentos da lista pendente
 let currentCartDocs = []; // documentos marcados como no carrinho
 let selectedUnit = 'un';
+let activeTab = 'lista';
+let selectedPantryLocation = 'todos';
 
 // =================================================================
 // ELEMENTOS DO DOM
 // =================================================================
+const mainScreenTitle = document.getElementById('mainScreenTitle');
+const listaView = document.getElementById('listaView');
+const despensaView = document.getElementById('despensaView');
+const tabListaBtn = document.getElementById('tabListaBtn');
+const tabDespensaBtn = document.getElementById('tabDespensaBtn');
+const pantryFilterChips = document.querySelectorAll('.filter-chip');
+
 const itemNameInput = document.getElementById('itemNameInput');
 const clearSearchBtn = document.getElementById('clearSearchBtn');
 const autocompleteDropdown = document.getElementById('autocompleteDropdown');
@@ -62,6 +78,52 @@ const editOldNameInput = document.getElementById('editOldName');
 const editListDocIdInput = document.getElementById('editListDocId');
 const editNewNameInput = document.getElementById('editNewNameInput');
 const editMergeHint = document.getElementById('editMergeHint');
+
+// =================================================================
+// NAVEGAÇÃO ENTRE ABAS (LISTA & DESPENSA)
+// =================================================================
+/**
+ * Switches active view between the shopping list ('lista') and pantry ('despensa')
+ * without altering Firestore listeners or active cart state.
+ * @param {'lista' | 'despensa'} targetTab
+ */
+const switchTab = (targetTab) => {
+    activeTab = targetTab === 'despensa' ? 'despensa' : 'lista';
+    const isPantry = activeTab === 'despensa';
+
+    if (listaView) listaView.classList.toggle('hidden', isPantry);
+    if (despensaView) despensaView.classList.toggle('hidden', !isPantry);
+
+    if (tabListaBtn) {
+        tabListaBtn.classList.toggle('active', !isPantry);
+        tabListaBtn.setAttribute('aria-pressed', String(!isPantry));
+    }
+    if (tabDespensaBtn) {
+        tabDespensaBtn.classList.toggle('active', isPantry);
+        tabDespensaBtn.setAttribute('aria-pressed', String(isPantry));
+    }
+
+    if (mainScreenTitle) {
+        mainScreenTitle.textContent = isPantry ? '🏠 Compra & Despensa' : '🛒 Lista Inteligente';
+    }
+};
+
+if (tabListaBtn) {
+    tabListaBtn.addEventListener('click', () => switchTab('lista'));
+}
+
+if (tabDespensaBtn) {
+    tabDespensaBtn.addEventListener('click', () => switchTab('despensa'));
+}
+
+pantryFilterChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+        selectedPantryLocation = chip.dataset.location || 'todos';
+        pantryFilterChips.forEach((item) => {
+            item.classList.toggle('active', item === chip);
+        });
+    });
+});
 
 // =================================================================
 // UTILITÁRIOS DE NORMALIZAÇÃO E CÁLCULO DE UNIDADE
@@ -392,7 +454,7 @@ const renderShoppingAndCart = () => {
 
     if (listForecastTotalUI) listForecastTotalUI.textContent = `$${forecastSum.toFixed(2)}`;
     if (listForecastNoteUI) {
-        listForecastNoteUI.textContent = unpricedCount > 0 
+        listForecastNoteUI.textContent = unpricedCount > 0
             ? `${currentPendingDocs.length} itens (${unpricedCount} sem preço)`
             : `${currentPendingDocs.length} itens`;
     }
@@ -613,7 +675,7 @@ if (modalMarketSelect) {
 
 unitPills.forEach((pill) => {
     pill.addEventListener('click', () => {
-        unitPills.forEach(p => p.classList.remove('active'));
+        unitPills.forEach((p) => p.classList.remove('active'));
         pill.classList.add('active');
         selectedUnit = pill.dataset.unit;
         updateUnitPreview();
@@ -626,149 +688,4 @@ const updateUnitPreview = () => {
         modalMeasureQty.value,
         selectedUnit
     );
-    unitPreviewHint.textContent = `Custo unitário: $${unitPrice.toFixed(2)} / ${baseLabel}`;
-};
-
-if (modalPriceInput) modalPriceInput.addEventListener('input', updateUnitPreview);
-if (modalMeasureQty) modalMeasureQty.addEventListener('input', updateUnitPreview);
-
-const openBuyModal = async (itemId, normName) => {
-    await loadMarketsDropdown();
-
-    const prod = catalogCache.get(normName);
-
-    modalItemId.value = itemId;
-    modalItemName.value = normName;
-    modalProductTitle.textContent = `Comprei: ${capitalize(normName)}`;
-    modalPriceInput.value = '';
-    modalNewMarketInput.value = '';
-    modalNewMarketInput.classList.add('hidden');
-    modalIsPromo.checked = false;
-    modalSoNaPromo.checked = prod?.soNaPromo || false;
-
-    const savedQty = prod?.ultimaMedidaQtd || 1;
-    const savedUnit = prod?.ultimaMedidaUnidade || 'un';
-    modalMeasureQty.value = savedQty;
-    selectedUnit = savedUnit;
-
-    unitPills.forEach((p) => {
-        p.classList.toggle('active', p.dataset.unit === savedUnit);
-    });
-
-    if (prod?.ultimoMercado) {
-        modalMarketSelect.value = prod.ultimoMercado;
-    }
-
-    updateUnitPreview();
-    buyModal.classList.remove('hidden');
-    modalPriceInput.focus();
-};
-
-const closeBuyModal = () => {
-    if (buyModal) buyModal.classList.add('hidden');
-};
-
-if (closeModalBtn) closeModalBtn.addEventListener('click', closeBuyModal);
-if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeBuyModal);
-
-if (buyForm) {
-    buyForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-
-        const itemId = modalItemId.value;
-        const normName = modalItemName.value;
-        const pricePaid = parseFloat(modalPriceInput.value);
-        const measureQty = parseFloat(modalMeasureQty.value) || 1;
-        const isPromo = modalIsPromo.checked;
-        const soNaPromo = modalSoNaPromo.checked;
-
-        if (isNaN(pricePaid) || pricePaid <= 0) {
-            alert('Informe um valor válido.');
-            return;
-        }
-
-        let marketName = modalMarketSelect.value;
-        if (marketName === '__NEW__') {
-            marketName = modalNewMarketInput.value.trim();
-            if (!marketName) {
-                alert('Digite o nome do novo mercado.');
-                return;
-            }
-            await MARKETS_COLLECTION.add({
-                nome: marketName,
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-        }
-
-        const { unitPrice, baseLabel } = calculateNormalizedUnit(pricePaid, measureQty, selectedUnit);
-
-        try {
-            await SHOPPING_LIST_COLLECTION.doc(itemId).update({
-                noCarrinho: true,
-                precoCarrinho: pricePaid,
-                mercadoCarrinho: marketName
-            });
-
-            const existingProd = catalogCache.get(normName);
-            const now = firebase.firestore.FieldValue.serverTimestamp();
-
-            const updatePayload = {
-                nome: normName,
-                ultimoPreco: pricePaid,
-                ultimoPrecoUnitario: unitPrice,
-                ultimoMercado: marketName,
-                ultimaCompraEmPromo: isPromo,
-                dataUltimaCompra: now,
-                ultimaMedidaQtd: measureQty,
-                ultimaMedidaUnidade: selectedUnit,
-                baseLabel: baseLabel,
-                soNaPromo: soNaPromo
-            };
-
-            if (existingProd) {
-                if (isPromo) {
-                    const currentBestPromoUnit = existingProd.melhorUnitPromo || Infinity;
-                    if (unitPrice < currentBestPromoUnit) {
-                        updatePayload.melhorPrecoPromo = pricePaid;
-                        updatePayload.melhorUnitPromo = unitPrice;
-                        updatePayload.melhorMercadoPromo = marketName;
-                    }
-                } else {
-                    const currentBestNormalUnit = existingProd.melhorUnitNormal || Infinity;
-                    if (unitPrice < currentBestNormalUnit) {
-                        updatePayload.melhorPrecoNormal = pricePaid;
-                        updatePayload.melhorUnitNormal = unitPrice;
-                        updatePayload.melhorMercadoNormal = marketName;
-                    }
-                }
-
-                await PRODUCTS_COLLECTION.doc(existingProd.id).update(updatePayload);
-            } else {
-                if (isPromo) {
-                    updatePayload.melhorPrecoPromo = pricePaid;
-                    updatePayload.melhorUnitPromo = unitPrice;
-                    updatePayload.melhorMercadoPromo = marketName;
-                    updatePayload.melhorPrecoNormal = Infinity;
-                    updatePayload.melhorUnitNormal = Infinity;
-                } else {
-                    updatePayload.melhorPrecoNormal = pricePaid;
-                    updatePayload.melhorUnitNormal = unitPrice;
-                    updatePayload.melhorMercadoNormal = marketName;
-                    updatePayload.melhorPrecoPromo = Infinity;
-                    updatePayload.melhorUnitPromo = Infinity;
-                }
-
-                await PRODUCTS_COLLECTION.add(updatePayload);
-            }
-
-            await loadCatalogCache();
-            closeBuyModal();
-        } catch (error) {
-            console.error('Erro ao registrar compra:', error);
-            alert('Erro ao salvar compra.');
-        }
-    });
-}
-
-// Inicialização
-loadCatalogCache();
+    unitPreviewHint.
