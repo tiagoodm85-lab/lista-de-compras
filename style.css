@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Mobile-first stylesheet for Compra & Despensa PWA.
+ * Preserves existing shopping list, cart, and modal styling while adding
+ * thumb-zone bottom tab navigation and initial Pantry/Stock view styling.
+ */
+
 /* ========================================= */
 /* RESET E BASE MOBILE-FIRST                 */
 /* ========================================= */
@@ -11,7 +17,8 @@
 body {
     background-color: #f4f6f8;
     color: #1f2937;
-    padding-bottom: 40px;
+    /* Reserve space at the bottom so content is never hidden behind the fixed tab bar */
+    padding-bottom: 92px;
 }
 
 .hidden {
@@ -28,6 +35,11 @@ body {
     padding: 14px;
 }
 
+.tab-view {
+    display: flex;
+    flex-direction: column;
+}
+
 /* ========================================= */
 /* CABEÇALHO E BARRA DE TOTAIS               */
 /* ========================================= */
@@ -35,7 +47,7 @@ body {
     background: #ffffff;
     border-radius: 12px;
     padding: 14px;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
     margin-bottom: 14px;
 }
 
@@ -132,8 +144,8 @@ body {
     background: #e2e8f0;
     border: none;
     border-radius: 50%;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     font-size: 0.85rem;
     color: #475569;
     cursor: pointer;
@@ -145,7 +157,7 @@ body {
     border: 1px solid #cbd5e1;
     border-radius: 12px;
     margin-top: 6px;
-    box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
     max-height: 320px;
     overflow-y: auto;
     z-index: 50;
@@ -196,6 +208,7 @@ body {
     border: 1px solid #cbd5e1;
     border-radius: 8px;
     padding: 8px 10px;
+    min-height: 44px;
     font-size: 0.85rem;
     cursor: pointer;
 }
@@ -206,6 +219,7 @@ body {
     border: none;
     border-radius: 8px;
     padding: 10px 14px;
+    min-height: 44px;
     font-weight: 700;
     font-size: 0.88rem;
     cursor: pointer;
@@ -241,6 +255,7 @@ body {
 .primary-btn {
     width: 100%;
     padding: 12px;
+    min-height: 44px;
     background: #2563eb;
     color: #ffffff;
     border: none;
@@ -265,7 +280,7 @@ body {
     color: #334155;
 }
 
-.shopping-list, .cart-list {
+.shopping-list, .cart-list, .pantry-list {
     list-style: none;
     display: flex;
     flex-direction: column;
@@ -276,7 +291,7 @@ body {
     background: #ffffff;
     border-radius: 12px;
     padding: 14px;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -312,6 +327,8 @@ body {
     border: none;
     color: #64748b;
     font-size: 1.05rem;
+    min-width: 40px;
+    min-height: 40px;
     padding: 4px 6px;
     cursor: pointer;
     border-radius: 6px;
@@ -340,6 +357,7 @@ body {
 .buy-button {
     width: 100%;
     padding: 12px;
+    min-height: 44px;
     background: #16a34a;
     color: #ffffff;
     border: none;
@@ -361,8 +379,9 @@ body {
     color: #ffffff;
     border: none;
     border-radius: 8px;
-    padding: 8px 12px;
-    font-size: 0.82rem;
+    padding: 10px 14px;
+    min-height: 44px;
+    font-size: 0.85rem;
     font-weight: 600;
     cursor: pointer;
 }
@@ -400,9 +419,126 @@ body {
     border: 1px solid #cbd5e1;
     color: #475569;
     border-radius: 6px;
-    padding: 6px 10px;
-    font-size: 0.8rem;
+    padding: 8px 12px;
+    min-height: 44px;
+    font-size: 0.82rem;
     cursor: pointer;
+}
+
+/* ========================================= */
+/* DESPENSA & ESTOQUE DOMÉSTICO              */
+/* ========================================= */
+.pantry-banner {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+    margin-bottom: 14px;
+    border-left: 4px solid #0f766e;
+}
+
+.pantry-badge {
+    background: #ccfbf1;
+    color: #0f766e;
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.pantry-helper {
+    font-size: 0.88rem;
+    color: #475569;
+    line-height: 1.4;
+    margin-bottom: 12px;
+}
+
+.pantry-filter-row {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.filter-chip {
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    padding: 8px 14px;
+    min-height: 44px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.filter-chip.active {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #0f766e;
+}
+
+.pantry-empty-state {
+    background: #ffffff;
+    border: 1px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 18px;
+    text-align: center;
+    color: #475569;
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+
+/* ========================================= */
+/* BARRA INFERIOR THUMB-ZONE (16PX MÍNIMO)    */
+/* ========================================= */
+.bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: #ffffff;
+    border-top: 1px solid #cbd5e1;
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+    z-index: 80;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.nav-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 54px;
+    padding: 12px 10px;
+    background: transparent;
+    border: none;
+    border-top: 3px solid transparent;
+    color: #475569;
+    /* 16px minimum font size prevents mobile auto-zoom on tap/focus */
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-tab.active {
+    color: #2563eb;
+    background: #eff6ff;
+    border-top-color: #2563eb;
+}
+
+.nav-icon {
+    font-size: 1.15rem;
+    line-height: 1;
+}
+
+.nav-label {
+    font-size: 16px;
+    line-height: 1.2;
 }
 
 /* ========================================= */
@@ -430,7 +566,7 @@ body {
     max-width: 500px;
     border-radius: 18px 18px 0 0;
     padding: 20px;
-    box-shadow: 0 -4px 25px rgba(0,0,0,0.2);
+    box-shadow: 0 -4px 25px rgba(0, 0, 0, 0.2);
 }
 
 @media (min-width: 601px) {
@@ -455,8 +591,8 @@ body {
     background: #f1f5f9;
     border: none;
     border-radius: 50%;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     font-size: 1rem;
     cursor: pointer;
 }
@@ -515,6 +651,7 @@ body {
 .unit-pill {
     flex: 1;
     padding: 12px 4px;
+    min-height: 44px;
     border: 1px solid #cbd5e1;
     background: #f8fafc;
     border-radius: 8px;
@@ -565,6 +702,7 @@ body {
 .secondary-btn {
     flex: 1;
     padding: 13px;
+    min-height: 44px;
     background: #e2e8f0;
     color: #334155;
     border: none;
@@ -576,6 +714,7 @@ body {
 .confirm-btn {
     flex: 2;
     padding: 13px;
+    min-height: 44px;
     background: #16a34a;
     color: #ffffff;
     border: none;
