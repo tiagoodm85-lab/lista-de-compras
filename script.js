@@ -1,8 +1,9 @@
 /**
  * @fileoverview Main application controller for Compra & Despensa.
  * Preserves existing shopping list, cart, HST calculation, price history,
- * and product rename/merge flows while enabling tab switching between
- * Lista and Despensa and pantry location chip selection.
+ * and product rename/merge flows while connecting the Despensa tab to
+ * real-time Firestore stock, location filtering, quantity controls, and
+ * duplicate-safe "+ Lista" handoff.
  */
 
 // =================================================================
@@ -11,14 +12,18 @@
 const PRODUCTS_COLLECTION = db.collection('produtos');
 const SHOPPING_LIST_COLLECTION = db.collection('lista_atual');
 const MARKETS_COLLECTION = db.collection('mercados');
+const INVENTORY_COLLECTION = db.collection('estoque');
+
+const PANTRY_LOCATIONS = ['despensa', 'geladeira', 'freezer', 'fruteira'];
 
 // =================================================================
 // ESTADO EM MEMÓRIA (Cache local para busca instantânea e UI)
 // =================================================================
 let catalogCache = new Map(); // nomeNormalizado -> dados do produto
-let activeListNames = new Set(); // nomes atualmente na lista_atual
+let activeListNames = new Set(); // nomes normalizados atualmente na lista_atual
 let currentPendingDocs = []; // documentos da lista pendente
 let currentCartDocs = []; // documentos marcados como no carrinho
+let currentInventoryDocs = []; // documentos da coleção estoque
 let selectedUnit = 'un';
 let activeTab = 'lista';
 let selectedPantryLocation = 'todos';
@@ -32,6 +37,8 @@ const despensaView = document.getElementById('despensaView');
 const tabListaBtn = document.getElementById('tabListaBtn');
 const tabDespensaBtn = document.getElementById('tabDespensaBtn');
 const pantryFilterChips = document.querySelectorAll('.filter-chip');
+const pantryListUI = document.getElementById('pantryList');
+const pantryCountBadge = document.getElementById('pantryCountBadge');
 
 const itemNameInput = document.getElementById('itemNameInput');
 const clearSearchBtn = document.getElementById('clearSearchBtn');
@@ -80,57 +87,11 @@ const editNewNameInput = document.getElementById('editNewNameInput');
 const editMergeHint = document.getElementById('editMergeHint');
 
 // =================================================================
-// NAVEGAÇÃO ENTRE ABAS (LISTA & DESPENSA)
-// =================================================================
-/**
- * Switches active view between the shopping list ('lista') and pantry ('despensa')
- * without altering Firestore listeners or active cart state.
- * @param {'lista' | 'despensa'} targetTab
- */
-const switchTab = (targetTab) => {
-    activeTab = targetTab === 'despensa' ? 'despensa' : 'lista';
-    const isPantry = activeTab === 'despensa';
-
-    if (listaView) listaView.classList.toggle('hidden', isPantry);
-    if (despensaView) despensaView.classList.toggle('hidden', !isPantry);
-
-    if (tabListaBtn) {
-        tabListaBtn.classList.toggle('active', !isPantry);
-        tabListaBtn.setAttribute('aria-pressed', String(!isPantry));
-    }
-    if (tabDespensaBtn) {
-        tabDespensaBtn.classList.toggle('active', isPantry);
-        tabDespensaBtn.setAttribute('aria-pressed', String(isPantry));
-    }
-
-    if (mainScreenTitle) {
-        mainScreenTitle.textContent = isPantry ? '🏠 Compra & Despensa' : '🛒 Lista Inteligente';
-    }
-};
-
-if (tabListaBtn) {
-    tabListaBtn.addEventListener('click', () => switchTab('lista'));
-}
-
-if (tabDespensaBtn) {
-    tabDespensaBtn.addEventListener('click', () => switchTab('despensa'));
-}
-
-pantryFilterChips.forEach((chip) => {
-    chip.addEventListener('click', () => {
-        selectedPantryLocation = chip.dataset.location || 'todos';
-        pantryFilterChips.forEach((item) => {
-            item.classList.toggle('active', item === chip);
-        });
-    });
-});
-
-// =================================================================
 // UTILITÁRIOS DE NORMALIZAÇÃO E CÁLCULO DE UNIDADE
 // =================================================================
 const normalizeStr = (str) => (str || '').toString().trim().toLowerCase();
 
-// Remove acentos, cedilha e normaliza espaços extras para comparação de busca
+// Remove acentos, cedilha e normaliza espaços extras para comparação de busca e duplicidade
 const stripAccents = (str) => {
     return normalizeStr(str)
         .normalize('NFD')
@@ -195,6 +156,251 @@ const buildPriceSummaryHTML = (product) => {
 
     return parts.length > 0 ? parts.join('<br>') : 'Sem histórico de preço registrado.';
 };
+
+// =================================================================
+// NAVEGAÇÃO ENTRE ABAS (LISTA & DESPENSA)
+// =================================================================
+/**
+ * Switches active view between the shopping list ('lista') and pantry ('despensa')
+ * without altering active listeners or in-cart items.
+ * @param {'lista' | 'despensa'} targetTab
+ */
+const switchTab = (targetTab) => {
+    activeTab = targetTab === 'despensa' ? 'despensa' : 'lista';
+    const isPantry = activeTab === 'despensa';
+
+    if (listaView) listaView.classList.toggle('hidden', isPantry);
+    if (despensaView) despensaView.classList.toggle('hidden', !isPantry);
+
+    if (tabListaBtn) {
+        tabListaBtn.classList.toggle('active', !isPantry);
+        tabListaBtn.setAttribute('aria-pressed', String(!isPantry));
+    }
+    if (tabDespensaBtn) {
+        tabDespensaBtn.classList.toggle('active', isPantry);
+        tabDespensaBtn.setAttribute('aria-pressed', String(isPantry));
+    }
+
+    if (mainScreenTitle) {
+        mainScreenTitle.textContent = isPantry ? '🏠 Compra & Despensa' : '🛒 Lista Inteligente';
+    }
+
+    if (isPantry) {
+        renderPantryInventory();
+    }
+};
+
+if (tabListaBtn) {
+    tabListaBtn.addEventListener('click', () => switchTab('lista'));
+}
+
+if (tabDespensaBtn) {
+    tabDespensaBtn.addEventListener('click', () => switchTab('despensa'));
+}
+
+pantryFilterChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+        selectedPantryLocation = chip.dataset.location || 'todos';
+        pantryFilterChips.forEach((item) => {
+            item.classList.toggle('active', item === chip);
+        });
+        renderPantryInventory();
+    });
+});
+
+// =================================================================
+// DESPENSA & ESTOQUE DOMÉSTICO (SALDO, FILTRO E + LISTA)
+// =================================================================
+/**
+ * Normalizes any legacy or raw stock location into one of the canonical
+ * household zones so filtering remains consistent across documents.
+ * @param {string} rawLocation
+ * @returns {string}
+ */
+const normalizeStockLocation = (rawLocation) => {
+    const clean = stripAccents(rawLocation || 'despensa');
+    return PANTRY_LOCATIONS.includes(clean) ? clean : 'despensa';
+};
+
+/**
+ * Checks if a normalized item name is already active in lista_atual (ignoring accents).
+ * @param {string} normName
+ * @returns {boolean}
+ */
+const isAlreadyInShoppingList = (normName) => {
+    const targetNoAccents = stripAccents(normName);
+    if (!targetNoAccents) return false;
+    for (const activeName of activeListNames) {
+        if (stripAccents(activeName) === targetNoAccents) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/**
+ * Adjusts packaging/serving count in Firestore by delta (-1 or +1),
+ * clamping at zero so stock never drops below empty.
+ * @param {string} itemId
+ * @param {number} currentQty
+ * @param {number} delta
+ */
+const adjustPantryStock = async (itemId, currentQty, delta) => {
+    if (!itemId) return;
+    const safeCurrent = Number.isFinite(Number(currentQty)) ? Math.max(0, Math.trunc(Number(currentQty))) : 0;
+    const nextQty = Math.max(0, safeCurrent + Math.trunc(delta));
+
+    try {
+        await INVENTORY_COLLECTION.doc(itemId).update({
+            quantidadeAtual: nextQty,
+            atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    } catch (error) {
+        console.error('Erro ao atualizar saldo da despensa:', error);
+        alert('Erro ao atualizar quantidade na despensa.');
+    }
+};
+
+/**
+ * Sends a pantry item to lista_atual only if it is not already present,
+ * preserving packaging/portion metadata for future price comparison.
+ * @param {Object} stockItem
+ */
+const sendPantryItemToList = async (stockItem) => {
+    const normName = normalizeStr(stockItem.nome || stockItem.nomeNormalizado);
+    if (!normName || isAlreadyInShoppingList(normName)) {
+        return;
+    }
+
+    try {
+        await SHOPPING_LIST_COLLECTION.add({
+            nome: normName,
+            noCarrinho: false,
+            precoCarrinho: 0,
+            origem: 'despensa',
+            estoqueId: stockItem.id || null,
+            volumePorUnidade: stockItem.volumePorUnidade ?? null,
+            unidadeMedida: stockItem.unidadeMedida ?? null,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    } catch (error) {
+        console.error('Erro ao enviar item da despensa para a lista:', error);
+        alert('Erro ao enviar item para a lista de compras.');
+    }
+};
+
+/**
+ * Renders filtered inventory cards with whole-unit +/- controls,
+ * minimum-stock alert indicators, and 1-tap "+ Lista" actions.
+ */
+const renderPantryInventory = () => {
+    if (!pantryListUI) return;
+
+    const filteredItems = currentInventoryDocs.filter((item) => {
+        if (selectedPantryLocation === 'todos') return true;
+        return normalizeStockLocation(item.local) === selectedPantryLocation;
+    });
+
+    if (pantryCountBadge) {
+        const label = selectedPantryLocation === 'todos'
+            ? `${filteredItems.length} ${filteredItems.length === 1 ? 'item' : 'itens'}`
+            : `${filteredItems.length} em ${capitalize(selectedPantryLocation)}`;
+        pantryCountBadge.textContent = label;
+    }
+
+    pantryListUI.innerHTML = '';
+
+    if (filteredItems.length === 0) {
+        const emptyLi = document.createElement('li');
+        emptyLi.className = 'pantry-empty-state';
+        emptyLi.textContent = selectedPantryLocation === 'todos'
+            ? 'Nenhum item na despensa ainda. Os itens confirmados após as compras aparecerão aqui.'
+            : `Nenhum item registrado em ${capitalize(selectedPantryLocation)} no momento.`;
+        pantryListUI.appendChild(emptyLi);
+        return;
+    }
+
+    filteredItems.forEach((item) => {
+        const normName = normalizeStr(item.nome);
+        const qty = Number.isFinite(Number(item.quantidadeAtual)) ? Math.max(0, Math.trunc(Number(item.quantidadeAtual))) : 0;
+        const minQty = Number.isFinite(Number(item.quantidadeMinima)) ? Math.max(0, Math.trunc(Number(item.quantidadeMinima))) : 1;
+        const locationLabel = capitalize(normalizeStockLocation(item.local));
+        const isLowStock = qty <= minQty;
+        const alreadyInList = isAlreadyInShoppingList(normName);
+
+        // Keep package weight/volume visible when present so future price comparisons have context
+        const measureText = (item.volumePorUnidade && item.unidadeMedida)
+            ? ` • ${item.volumePorUnidade}${item.unidadeMedida}/emb.`
+            : '';
+
+        const li = document.createElement('li');
+        li.className = `shopping-item ${isLowStock ? 'promo-alert' : ''}`;
+        li.innerHTML = `
+            <div class="item-top-row">
+                <div>
+                    <span class="item-name">${capitalize(normName)}</span>
+                    ${isLowStock ? '<span class="badge-promo-only">⚠️ Estoque baixo</span>' : ''}
+                </div>
+                <span class="pantry-badge">${locationLabel}</span>
+            </div>
+            <div class="price-hint">
+                Saldo: <strong>${qty}</strong> emb./porção • Mínimo: <strong>${minQty}</strong>${measureText}
+            </div>
+            <div class="pantry-card-actions">
+                <div class="pantry-stepper">
+                    <button type="button" class="secondary-btn pantry-step-btn" data-delta="-1" ${qty <= 0 ? 'disabled' : ''} aria-label="Diminuir quantidade de ${capitalize(normName)}">−</button>
+                    <span class="pantry-qty-display">${qty}</span>
+                    <button type="button" class="secondary-btn pantry-step-btn" data-delta="1" aria-label="Aumentar quantidade de ${capitalize(normName)}">+</button>
+                </div>
+                <button type="button" class="suggestion-add-btn pantry-to-list-btn" ${alreadyInList ? 'disabled' : ''}>
+                    ${alreadyInList ? '✓ Na lista' : '+ Lista'}
+                </button>
+            </div>
+        `;
+
+        li.querySelectorAll('.pantry-step-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const delta = parseInt(btn.dataset.delta, 10) || 0;
+                adjustPantryStock(item.id, qty, delta);
+            });
+        });
+
+        const addToListBtn = li.querySelector('.pantry-to-list-btn');
+        if (addToListBtn && !alreadyInList) {
+            addToListBtn.addEventListener('click', () => sendPantryItemToList(item));
+        }
+
+        pantryListUI.appendChild(li);
+    });
+};
+
+// Real-time listener for household stock without blocking shopping list updates
+INVENTORY_COLLECTION.onSnapshot(
+    (snapshot) => {
+        const items = [];
+        snapshot.forEach((doc) => {
+            const data = doc.data();
+            const rawName = data.nome || data.nomeNormalizado || doc.id;
+            const normName = normalizeStr(rawName);
+            if (normName) {
+                items.push({
+                    id: doc.id,
+                    ...data,
+                    nome: normName
+                });
+            }
+        });
+
+        items.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        currentInventoryDocs = items;
+        renderPantryInventory();
+    },
+    (error) => {
+        // Keep the initial shell graceful if the estoque collection is empty or rules are pending
+        console.warn('[Despensa] Aguardando leitura da coleção estoque:', error);
+        renderPantryInventory();
+    }
+);
 
 // =================================================================
 // CARREGAMENTO DO CATÁLOGO MESTRE (PARA AUTOCOMPLETE E PREVISÃO)
@@ -262,7 +468,7 @@ const handleSearchInput = () => {
             autocompleteDropdown.classList.remove('hidden');
             matches.forEach((prod) => {
                 const normName = normalizeStr(prod.nome);
-                const alreadyInList = activeListNames.has(normName);
+                const alreadyInList = isAlreadyInShoppingList(normName);
                 const promoBadge = prod.soNaPromo ? `<span class="badge-promo-only">🎯 Só na promo</span>` : '';
 
                 const div = document.createElement('div');
@@ -334,7 +540,7 @@ if (clearSearchBtn) {
 }
 
 const addItemToShoppingList = async (normalizedName, isPromoOnlyFlag = false) => {
-    if (!normalizedName || activeListNames.has(normalizedName)) return;
+    if (!normalizedName || isAlreadyInShoppingList(normalizedName)) return;
 
     try {
         if (!catalogCache.has(normalizedName) && isPromoOnlyFlag) {
@@ -394,6 +600,7 @@ SHOPPING_LIST_COLLECTION.orderBy('timestamp').onSnapshot((snapshot) => {
     });
 
     renderShoppingAndCart();
+    renderPantryInventory();
     if (autocompleteDropdown && !autocompleteDropdown.classList.contains('hidden')) {
         handleSearchInput();
     }
@@ -688,4 +895,150 @@ const updateUnitPreview = () => {
         modalMeasureQty.value,
         selectedUnit
     );
-    unitPreviewHint.
+    unitPreviewHint.textContent = `Custo unitário: $${unitPrice.toFixed(2)} / ${baseLabel}`;
+};
+
+if (modalPriceInput) modalPriceInput.addEventListener('input', updateUnitPreview);
+if (modalMeasureQty) modalMeasureQty.addEventListener('input', updateUnitPreview);
+
+const openBuyModal = async (itemId, normName) => {
+    await loadMarketsDropdown();
+
+    const prod = catalogCache.get(normName);
+
+    modalItemId.value = itemId;
+    modalItemName.value = normName;
+    modalProductTitle.textContent = `Comprei: ${capitalize(normName)}`;
+    modalPriceInput.value = '';
+    modalNewMarketInput.value = '';
+    modalNewMarketInput.classList.add('hidden');
+    modalIsPromo.checked = false;
+    modalSoNaPromo.checked = prod?.soNaPromo || false;
+
+    const savedQty = prod?.ultimaMedidaQtd || 1;
+    const savedUnit = prod?.ultimaMedidaUnidade || 'un';
+    modalMeasureQty.value = savedQty;
+    selectedUnit = savedUnit;
+
+    unitPills.forEach((p) => {
+        p.classList.toggle('active', p.dataset.unit === savedUnit);
+    });
+
+    if (prod?.ultimoMercado) {
+        modalMarketSelect.value = prod.ultimoMercado;
+    }
+
+    updateUnitPreview();
+    buyModal.classList.remove('hidden');
+    modalPriceInput.focus();
+};
+
+const closeBuyModal = () => {
+    if (buyModal) buyModal.classList.add('hidden');
+};
+
+if (closeModalBtn) closeModalBtn.addEventListener('click', closeBuyModal);
+if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeBuyModal);
+
+if (buyForm) {
+    buyForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const itemId = modalItemId.value;
+        const normName = modalItemName.value;
+        const pricePaid = parseFloat(modalPriceInput.value);
+        const measureQty = parseFloat(modalMeasureQty.value) || 1;
+        const isPromo = modalIsPromo.checked;
+        const soNaPromo = modalSoNaPromo.checked;
+
+        if (isNaN(pricePaid) || pricePaid <= 0) {
+            alert('Informe um valor válido.');
+            return;
+        }
+
+        let marketName = modalMarketSelect.value;
+        if (marketName === '__NEW__') {
+            marketName = modalNewMarketInput.value.trim();
+            if (!marketName) {
+                alert('Digite o nome do novo mercado.');
+                return;
+            }
+            await MARKETS_COLLECTION.add({
+                nome: marketName,
+                timestamp: firebase.firestore.FieldValue.serverTimestamp()
+            });
+        }
+
+        const { unitPrice, baseLabel } = calculateNormalizedUnit(pricePaid, measureQty, selectedUnit);
+
+        try {
+            await SHOPPING_LIST_COLLECTION.doc(itemId).update({
+                noCarrinho: true,
+                precoCarrinho: pricePaid,
+                mercadoCarrinho: marketName
+            });
+
+            const existingProd = catalogCache.get(normName);
+            const now = firebase.firestore.FieldValue.serverTimestamp();
+
+            const updatePayload = {
+                nome: normName,
+                ultimoPreco: pricePaid,
+                ultimoPrecoUnitario: unitPrice,
+                ultimoMercado: marketName,
+                ultimaCompraEmPromo: isPromo,
+                dataUltimaCompra: now,
+                ultimaMedidaQtd: measureQty,
+                ultimaMedidaUnidade: selectedUnit,
+                baseLabel: baseLabel,
+                soNaPromo: soNaPromo
+            };
+
+            if (existingProd) {
+                if (isPromo) {
+                    const currentBestPromoUnit = existingProd.melhorUnitPromo || Infinity;
+                    if (unitPrice < currentBestPromoUnit) {
+                        updatePayload.melhorPrecoPromo = pricePaid;
+                        updatePayload.melhorUnitPromo = unitPrice;
+                        updatePayload.melhorMercadoPromo = marketName;
+                    }
+                } else {
+                    const currentBestNormalUnit = existingProd.melhorUnitNormal || Infinity;
+                    if (unitPrice < currentBestNormalUnit) {
+                        updatePayload.melhorPrecoNormal = pricePaid;
+                        updatePayload.melhorUnitNormal = unitPrice;
+                        updatePayload.melhorMercadoNormal = marketName;
+                    }
+                }
+
+                await PRODUCTS_COLLECTION.doc(existingProd.id).update(updatePayload);
+            } else {
+                if (isPromo) {
+                    updatePayload.melhorPrecoPromo = pricePaid;
+                    updatePayload.melhorUnitPromo = unitPrice;
+                    updatePayload.melhorMercadoPromo = marketName;
+                    updatePayload.melhorPrecoNormal = Infinity;
+                    updatePayload.melhorUnitNormal = Infinity;
+                } else {
+                    updatePayload.melhorPrecoNormal = pricePaid;
+                    updatePayload.melhorUnitNormal = unitPrice;
+                    updatePayload.melhorMercadoNormal = marketName;
+                    updatePayload.melhorPrecoPromo = Infinity;
+                    updatePayload.melhorUnitPromo = Infinity;
+                }
+
+                await PRODUCTS_COLLECTION.add(updatePayload);
+            }
+
+            await loadCatalogCache();
+            closeBuyModal();
+        } catch (error) {
+            console.error('Erro ao registrar compra:', error);
+            alert('Erro ao salvar compra.');
+        }
+    });
+}
+
+// Inicialização
+switchTab('lista');
+loadCatalogCache();

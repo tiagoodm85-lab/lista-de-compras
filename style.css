@@ -1,7 +1,7 @@
 /**
  * @fileoverview Mobile-first stylesheet for Compra & Despensa PWA.
  * Preserves existing shopping list, cart, and modal styling while adding
- * thumb-zone bottom tab navigation and initial Pantry/Stock view styling.
+ * thumb-zone bottom tab navigation and Pantry/Stock controls.
  */
 
 /* ========================================= */
@@ -477,6 +477,40 @@ body {
     background: #0f766e;
     color: #ffffff;
     border-color: #0f766e;
+}
+
+.pantry-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.pantry-stepper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pantry-step-btn {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 1.15rem;
+}
+
+.pantry-step-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.pantry-qty-display {
+    min-width: 32px;
+    text-align: center;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #0f172a;
 }
 
 .pantry-empty-state {
