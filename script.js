@@ -1,8 +1,8 @@
 /**
  * @fileoverview Main application controller for Compra & Despensa.
  * Manages shopping list, cart, HST calculation, price history, product rename/merge,
- * and full Pantry-to-List-to-Cart stock lifecycle including direct pantry item creation,
- * editable per-item minimum stock thresholds, and purchase completion stock updates.
+ * direct Pantry item creation, backstage per-item minimum stock thresholds,
+ * and per-item unit confirmation when finalizing cart items into household stock.
  */
 
 // =================================================================
@@ -75,6 +75,13 @@ const modalMarketSelect = document.getElementById('modalMarketSelect');
 const modalNewMarketInput = document.getElementById('modalNewMarketInput');
 const modalIsPromo = document.getElementById('modalIsPromo');
 const modalSoNaPromo = document.getElementById('modalSoNaPromo');
+
+// Checkout Stock Confirmation Modal Elements
+const checkoutModal = document.getElementById('checkoutModal');
+const closeCheckoutModalBtn = document.getElementById('closeCheckoutModalBtn');
+const cancelCheckoutModalBtn = document.getElementById('cancelCheckoutModalBtn');
+const checkoutForm = document.getElementById('checkoutForm');
+const checkoutItemsList = document.getElementById('checkoutItemsList');
 
 // Product Rename / Merge Modal Elements
 const editNameModal = document.getElementById('editNameModal');
@@ -917,50 +924,132 @@ if (hstCheckbox) {
     hstCheckbox.addEventListener('change', renderShoppingAndCart);
 }
 
+// =================================================================
+// CHECKOUT MODAL: CONFIRM UNITS PER CART ITEM INTO PANTRY
+// =================================================================
+/**
+ * Opens the checkout confirmation modal asking how many physical units
+ * of each cart item are entering the pantry (e.g., 3 milk bags, 5 sauce cans).
+ */
+const openCheckoutModal = () => {
+    if (currentCartDocs.length === 0) return;
+
+    if (!checkoutModal || !checkoutItemsList) {
+        alert('Atualize o arquivo index.html para confirmar as unidades antes de finalizar.');
+        return;
+    }
+
+    checkoutItemsList.innerHTML = '';
+
+    currentCartDocs.forEach((cartItem) => {
+        const normName = normalizeStr(cartItem.nome);
+        const unitLabel = cartItem.tipoContagem || DEFAULT_UNIT_LABEL;
+        const defaultUnits = parseNonNegativeInt(cartItem.unidadesCompradas, 1) || 1;
+
+        const li = document.createElement('li');
+        li.className = 'checkout-item-row';
+        li.innerHTML = `
+            <div class="checkout-item-meta">
+                <span class="checkout-item-name">${capitalize(normName)}</span>
+                <span class="checkout-item-unit">${unitLabel}</span>
+            </div>
+            <div class="pantry-stepper">
+                <button type="button" class="secondary-btn checkout-step-btn" data-delta="-1" aria-label="Diminuir unidades de ${capitalize(normName)}">−</button>
+                <input
+                    type="number"
+                    class="checkout-qty-input"
+                    data-cart-id="${cartItem.id}"
+                    min="0"
+                    step="1"
+                    value="${defaultUnits}"
+                    required
+                >
+                <button type="button" class="secondary-btn checkout-step-btn" data-delta="1" aria-label="Aumentar unidades de ${capitalize(normName)}">+</button>
+            </div>
+        `;
+
+        const qtyInput = li.querySelector('.checkout-qty-input');
+        li.querySelectorAll('.checkout-step-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const delta = parseInt(btn.dataset.delta, 10) || 0;
+                const currentVal = parseNonNegativeInt(qtyInput.value, 1);
+                qtyInput.value = String(Math.max(0, currentVal + delta));
+            });
+        });
+
+        checkoutItemsList.appendChild(li);
+    });
+
+    checkoutModal.classList.remove('hidden');
+};
+
+const closeCheckoutModal = () => {
+    if (checkoutModal) checkoutModal.classList.add('hidden');
+};
+
 if (finishShoppingBtn) {
-    finishShoppingBtn.addEventListener('click', async () => {
-        if (currentCartDocs.length === 0) return;
-        if (!confirm('Finalizar compra? Os itens no carrinho serão removidos da lista e creditados na despensa.')) {
+    finishShoppingBtn.addEventListener('click', openCheckoutModal);
+}
+
+if (closeCheckoutModalBtn) closeCheckoutModalBtn.addEventListener('click', closeCheckoutModal);
+if (cancelCheckoutModalBtn) cancelCheckoutModalBtn.addEventListener('click', closeCheckoutModal);
+
+if (checkoutForm) {
+    checkoutForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (currentCartDocs.length === 0) {
+            closeCheckoutModal();
             return;
         }
+
+        const qtyByCartId = new Map();
+        checkoutItemsList.querySelectorAll('.checkout-qty-input').forEach((input) => {
+            qtyByCartId.set(input.dataset.cartId, parseNonNegativeInt(input.value, 0));
+        });
 
         try {
             const batch = db.batch();
             const now = firebase.firestore.FieldValue.serverTimestamp();
 
-            // Why: Only commit stock increments when finalizing the purchase, never while merely checking items into the cart.
+            // Why: Credit the exact user-confirmed unit count for each item into estoque on checkout.
             for (const cartItem of currentCartDocs) {
                 const normName = normalizeStr(cartItem.nome);
-                const unitsBought = parseNonNegativeInt(cartItem.unidadesCompradas, 1) || 1;
-                const linkedDoc = (cartItem.estoqueId && currentInventoryDocs.find((d) => d.id === cartItem.estoqueId))
-                    || findInventoryDocByName(normName);
+                const unitsBought = qtyByCartId.has(cartItem.id)
+                    ? qtyByCartId.get(cartItem.id)
+                    : 1;
 
-                if (linkedDoc) {
-                    const nextStockQty = parseNonNegativeInt(linkedDoc.quantidadeAtual, 0) + unitsBought;
-                    batch.update(INVENTORY_COLLECTION.doc(linkedDoc.id), {
-                        quantidadeAtual: nextStockQty,
-                        atualizadoEm: now
-                    });
-                } else if (normName) {
-                    const newStockRef = INVENTORY_COLLECTION.doc();
-                    batch.set(newStockRef, {
-                        nome: normName,
-                        quantidadeAtual: unitsBought,
-                        quantidadeMinima: 0,
-                        local: 'despensa',
-                        tipoContagem: cartItem.tipoContagem || DEFAULT_UNIT_LABEL,
-                        criadoEm: now,
-                        atualizadoEm: now
-                    });
+                if (unitsBought > 0 && normName) {
+                    const linkedDoc = (cartItem.estoqueId && currentInventoryDocs.find((d) => d.id === cartItem.estoqueId))
+                        || findInventoryDocByName(normName);
+
+                    if (linkedDoc) {
+                        const nextStockQty = parseNonNegativeInt(linkedDoc.quantidadeAtual, 0) + unitsBought;
+                        batch.update(INVENTORY_COLLECTION.doc(linkedDoc.id), {
+                            quantidadeAtual: nextStockQty,
+                            atualizadoEm: now
+                        });
+                    } else {
+                        const newStockRef = INVENTORY_COLLECTION.doc();
+                        batch.set(newStockRef, {
+                            nome: normName,
+                            quantidadeAtual: unitsBought,
+                            quantidadeMinima: 0,
+                            local: 'despensa',
+                            tipoContagem: cartItem.tipoContagem || DEFAULT_UNIT_LABEL,
+                            criadoEm: now,
+                            atualizadoEm: now
+                        });
+                    }
                 }
 
                 batch.delete(SHOPPING_LIST_COLLECTION.doc(cartItem.id));
             }
 
             await batch.commit();
+            closeCheckoutModal();
         } catch (error) {
-            console.error('Erro ao finalizar compra e atualizar despensa:', error);
-            alert('Erro ao finalizar compra.');
+            console.error('Erro ao efetivar compra e atualizar despensa:', error);
+            alert('Erro ao guardar itens na despensa.');
         }
     });
 }
@@ -1218,8 +1307,7 @@ if (buyForm) {
             await SHOPPING_LIST_COLLECTION.doc(itemId).update({
                 noCarrinho: true,
                 precoCarrinho: pricePaid,
-                mercadoCarrinho: marketName,
-                unidadesCompradas: 1
+                mercadoCarrinho: marketName
             });
 
             const existingProd = catalogCache.get(normName);

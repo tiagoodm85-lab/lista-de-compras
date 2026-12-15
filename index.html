@@ -76,7 +76,7 @@
             </section>
         </main>
 
-        <!-- View 2: Pantry & Household Stock (Phase 1 Initial Shell) -->
+        <!-- View 2: Pantry & Household Stock -->
         <main id="despensaView" class="tab-view hidden" aria-label="Despensa">
             <section class="pantry-banner">
                 <div class="section-header">
@@ -84,7 +84,7 @@
                     <span id="pantryCountBadge" class="pantry-badge">0 itens</span>
                 </div>
                 <p class="pantry-helper">
-                    Controle por embalagem ou porção inteira e envie itens baixos para a lista em 1 toque.
+                    Controle por unidades e envie itens baixos para a lista em 1 toque.
                 </p>
                 <div class="pantry-filter-row" role="group" aria-label="Filtro de local da despensa">
                     <button type="button" class="filter-chip active" data-location="todos">Todos</button>
@@ -96,11 +96,7 @@
             </section>
 
             <section class="list-section">
-                <ul id="pantryList" class="pantry-list">
-                    <li class="pantry-empty-state">
-                        A estrutura da aba Despensa já está pronta nesta branch de teste. O próximo passo conecta os dados do estoque e o gatilho + Lista.
-                    </li>
-                </ul>
+                <ul id="pantryList" class="pantry-list"></ul>
             </section>
         </main>
     </div>
@@ -196,6 +192,26 @@
                 <div class="modal-actions">
                     <button type="button" id="cancelModalBtn" class="secondary-btn">Cancelar</button>
                     <button type="submit" class="confirm-btn">Confirmar &amp; Colocar no Carrinho</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal de Conferência de Unidades ao Finalizar Compra (Carrinho -> Despensa) -->
+    <div id="checkoutModal" class="modal-overlay hidden">
+        <div class="modal-card checkout-modal-card">
+            <div class="modal-header">
+                <h3>🏠 Guardar na Despensa</h3>
+                <button type="button" id="closeCheckoutModalBtn" class="close-modal">✕</button>
+            </div>
+            <p class="checkout-helper">
+                Confirme quantas <strong>Unidades</strong> de cada item comprado estão entrando na despensa (ex.: 3 sacos de leite, 5 latas de molho).
+            </p>
+            <form id="checkoutForm">
+                <ul id="checkoutItemsList" class="checkout-items-list"></ul>
+                <div class="modal-actions">
+                    <button type="button" id="cancelCheckoutModalBtn" class="secondary-btn">Voltar</button>
+                    <button type="submit" class="confirm-btn">Efetivar &amp; Guardar</button>
                 </div>
             </form>
         </div>
