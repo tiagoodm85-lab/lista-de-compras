@@ -13,23 +13,6 @@
     <div class="container">
         <header class="app-header">
             <h1 id="mainScreenTitle">🛒 Lista Inteligente</h1>
-
-            <!-- Barra de Totais: Previsão vs Carrinho Real -->
-            <div class="totals-bar">
-                <div class="total-box">
-                    <span class="total-label">Previsão da Lista</span>
-                    <span class="total-value" id="listForecastTotal">$0.00</span>
-                    <span class="total-sub" id="listForecastNote">0 itens</span>
-                </div>
-                <div class="total-divider"></div>
-                <div class="total-box cart-box">
-                    <span class="total-label">No Carrinho</span>
-                    <span class="total-value" id="cartRealTotal">$0.00</span>
-                    <label class="hst-toggle">
-                        <input type="checkbox" id="hstCheckbox"> +13% HST
-                    </label>
-                </div>
-            </div>
         </header>
 
         <!-- View 1: Shopping List & Cart -->
@@ -125,9 +108,9 @@
                 <input type="hidden" id="modalItemId">
                 <input type="hidden" id="modalItemName">
 
-                <!-- 1. Preço Total Pago -->
+                <!-- 1. Preço Unitário / Pago -->
                 <div class="form-group">
-                    <label for="modalPriceInput">Valor Total Pago ($)</label>
+                    <label for="modalPriceInput">Valor Pago ($)</label>
                     <input
                         type="number"
                         id="modalPriceInput"
@@ -205,7 +188,7 @@
                 <button type="button" id="closeCheckoutModalBtn" class="close-modal">✕</button>
             </div>
             <p class="checkout-helper">
-                Confirme quantas <strong>Unidades</strong> de cada item comprado estão entrando na despensa (ex.: 3 sacos de leite, 5 latas de molho).
+                Informe quantas <strong>Unidades</strong> de cada item estão entrando na despensa (ex.: 3 sacos de leite, 5 latas de molho).
             </p>
             <form id="checkoutForm">
                 <ul id="checkoutItemsList" class="checkout-items-list"></ul>
