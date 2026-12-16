@@ -1,9 +1,9 @@
 /**
  * @fileoverview Mobile-first stylesheet for Compra & Despensa PWA.
  * @architecture Defines responsive layout tokens, thumb-zone bottom navigation with 16px+
- * typography to avoid mobile auto-zoom, clean daily Pantry cards with backstage threshold
- * controls, dismissible autocomplete suggestions, checkout unit confirmation rows, and
- * portable JSON backup/restore panel controls.
+ * typography to avoid mobile auto-zoom, flat daily Pantry cards with backstage threshold
+ * controls, collapsible zero-stock drawer for 1-tap list re-addition, dismissible autocomplete
+ * suggestions, checkout unit confirmation rows, and portable JSON backup/restore panel controls.
  */
 
 /* ================================================================= */
@@ -417,33 +417,6 @@ body {
     font-size: 0.88rem;
     color: #475569;
     line-height: 1.4;
-    margin-bottom: 12px;
-}
-
-.pantry-filter-row {
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    padding-bottom: 4px;
-}
-
-.filter-chip {
-    background: #f1f5f9;
-    color: #334155;
-    border: 1px solid #cbd5e1;
-    border-radius: 999px;
-    padding: 8px 14px;
-    min-height: 44px;
-    font-size: 0.88rem;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.filter-chip.active {
-    background: #0f766e;
-    color: #ffffff;
-    border-color: #0f766e;
 }
 
 .pantry-quick-add {
@@ -576,11 +549,56 @@ body {
 }
 
 /* ================================================================= */
+/* COLLAPSIBLE ZERO-STOCK DRAWER                                     */
+/* ================================================================= */
+.zero-stock-section {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 2px solid #e2e8f0;
+}
+
+.zero-stock-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    min-height: 48px;
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    font-size: 0.98rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.04);
+}
+
+.zero-stock-chevron {
+    font-size: 1.05rem;
+    color: #64748b;
+    transition: transform 0.2s ease;
+}
+
+.zero-stock-toggle[aria-expanded="true"] .zero-stock-chevron {
+    transform: rotate(180deg);
+}
+
+.zero-stock-list {
+    margin-top: 10px;
+}
+
+.zero-stock-item {
+    border-left-color: #94a3b8;
+    background: #f8fafc;
+}
+
+/* ================================================================= */
 /* PORTABLE JSON BACKUP & RESTORE PANEL                             */
 /* ================================================================= */
 .backup-restore-panel {
     border-left-color: #2563eb;
-    margin-top: 8px;
+    margin-top: 18px;
 }
 
 .backup-mode-row {

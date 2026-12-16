@@ -59,7 +59,7 @@
             </section>
         </main>
 
-        <!-- View 2: Pantry & Household Stock -->
+        <!-- View 2: Pantry & Household Stock (flat view in MVP; zero-stock items in collapsible drawer) -->
         <main id="despensaView" class="tab-view hidden" aria-label="Despensa">
             <section class="pantry-banner">
                 <div class="section-header">
@@ -69,17 +69,25 @@
                 <p class="pantry-helper">
                     Controle por Unidades e envie para a lista em 1 toque. Limite mínimo ajustável nos bastidores.
                 </p>
-                <div class="pantry-filter-row" role="group" aria-label="Filtro de local da despensa">
-                    <button type="button" class="filter-chip active" data-location="todos">Todos</button>
-                    <button type="button" class="filter-chip" data-location="despensa">Despensa</button>
-                    <button type="button" class="filter-chip" data-location="geladeira">Geladeira</button>
-                    <button type="button" class="filter-chip" data-location="freezer">Freezer</button>
-                    <button type="button" class="filter-chip" data-location="fruteira">Fruteira</button>
-                </div>
             </section>
 
             <section class="list-section">
                 <ul id="pantryList" class="pantry-list"></ul>
+            </section>
+
+            <!-- Collapsible Zero-Stock Drawer for 1-tap re-addition to the shopping list -->
+            <section id="zeroStockSection" class="zero-stock-section">
+                <button
+                    type="button"
+                    id="toggleZeroStockBtn"
+                    class="zero-stock-toggle"
+                    aria-expanded="false"
+                    aria-controls="zeroStockList"
+                >
+                    <span>📭 Zerados (<span id="zeroStockCount">0</span>)</span>
+                    <span id="zeroStockChevron" class="zero-stock-chevron" aria-hidden="true">▾</span>
+                </button>
+                <ul id="zeroStockList" class="pantry-list zero-stock-list hidden"></ul>
             </section>
         </main>
     </div>
