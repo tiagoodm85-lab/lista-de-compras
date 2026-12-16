@@ -1,0 +1,456 @@
+/**
+ * @fileoverview Portable JSON backup and restore module for Compra & Despensa.
+ * @architecture Provides schema-validated JSON export and merge/replace import for
+ * household stock (estoque), shopping list (lista_atual), product history (produtos),
+ * and stores (mercados) so users can safeguard data locally and reduce cloud read/write
+ * churn ahead of future IndexedDB and P2P/BYOC synchronization phases.
+ */
+
+const BACKUP_SCHEMA_VERSION = "1.0.0";
+const BACKUP_APP_ID = "compra-e-despensa";
+
+/**
+ * Formats current date into YYYY-MM-DD for deterministic backup filenames.
+ * @param {Date} [dateObj=new Date()] - Reference date instance.
+ * @returns {string} ISO date prefix.
+ */
+function formatBackupDateStamp(dateObj = new Date()) {
+    const year = dateObj.getFullYear();
+    const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const day = String(dateObj.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+
+/**
+ * Normalizes Firestore Timestamp-like objects or dates into ISO strings for portable JSON.
+ * @param {*} value - Field value from Firestore or plain JSON.
+ * @returns {*} Serializable value.
+ */
+function serializeFieldValue(value) {
+    if (value === null || value === undefined) return value;
+    if (typeof value === "object" && typeof value.toDate === "function") {
+        try {
+            return value.toDate().toISOString();
+        } catch (_err) {
+            return null;
+        }
+    }
+    if (value instanceof Date) {
+        return value.toISOString();
+    }
+    if (Array.isArray(value)) {
+        return value.map((item) => serializeFieldValue(item));
+    }
+    if (typeof value === "object") {
+        const out = {};
+        Object.keys(value).forEach((key) => {
+            out[key] = serializeFieldValue(value[key]);
+        });
+        return out;
+    }
+    return value;
+}
+
+/**
+ * Normalizes an item name to lowercase trimmed text for deduplication during restore.
+ * @param {string} rawName - Raw product or pantry item name.
+ * @returns {string} Normalized lowercase name.
+ */
+function normalizeBackupItemName(rawName) {
+    return (rawName || "").toString().trim().toLowerCase();
+}
+
+/**
+ * Safely parses non-negative integers with fallback.
+ * @param {*} value - Candidate numeric value.
+ * @param {number} [fallback=0] - Default value when invalid.
+ * @returns {number} Non-negative integer.
+ */
+function safeNonNegativeInt(value, fallback = 0) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(0, Math.trunc(parsed));
+}
+
+/**
+ * Reads all collections from Firestore and builds a portable JSON backup payload.
+ * @param {Object} firestoreDb - Initialized Firestore v8 client instance.
+ * @returns {Promise<Object>} Structured JSON backup payload.
+ */
+async function buildPortableBackupPayload(firestoreDb) {
+    if (!firestoreDb || typeof firestoreDb.collection !== "function") {
+        throw new Error("Firestore client instance is required to export backup.");
+    }
+
+    const collectionNames = ["estoque", "lista_atual", "produtos", "mercados"];
+    const collectionsData = {};
+
+    for (const colName of collectionNames) {
+        const snap = await firestoreDb.collection(colName).get();
+        const records = [];
+        snap.forEach((doc) => {
+            const rawData = doc.data() || {};
+            records.push({
+                id: doc.id,
+                ...serializeFieldValue(rawData)
+            });
+        });
+        collectionsData[colName] = records;
+    }
+
+    return {
+        appId: BACKUP_APP_ID,
+        schemaVersion: BACKUP_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
+        collections: collectionsData
+    };
+}
+
+/**
+ * Triggers a client-side JSON file download in the browser.
+ * @param {Object} payload - Backup JSON payload.
+ * @returns {string} Generated backup filename.
+ */
+function downloadBackupJsonFile(payload) {
+    const filename = `compra-e-despensa-backup-${formatBackupDateStamp()}.json`;
+    const serialized = JSON.stringify(payload, null, 2);
+    const blob = new Blob([serialized], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+
+    // Why: Revoke object URL on next tick so browser download starts cleanly without memory leak.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return filename;
+}
+
+/**
+ * Validates and parses a JSON backup file selected by the user.
+ * @param {File} file - Uploaded JSON file.
+ * @returns {Promise<Object>} Validated backup payload.
+ */
+function parseAndValidateBackupFile(file) {
+    return new Promise((resolve, reject) => {
+        if (!file) {
+            reject(new Error("Nenhum arquivo selecionado."));
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const parsed = JSON.parse(String(reader.result || "{}"));
+                if (!parsed || typeof parsed !== "object" || !parsed.collections || typeof parsed.collections !== "object") {
+                    reject(new Error("Formato de backup JSON inválido ou incompleto."));
+                    return;
+                }
+                resolve(parsed);
+            } catch (_err) {
+                reject(new Error("Não foi possível ler o arquivo JSON. Verifique se o conteúdo é válido."));
+            }
+        };
+        reader.onerror = () => {
+            reject(new Error("Falha ao ler o arquivo de backup no navegador."));
+        };
+        reader.readAsText(file, "utf-8");
+    });
+}
+
+/**
+ * Restores backup data into Firestore using either 'merge' (safe additive/update)
+ * or 'replace' (clears existing docs in restored collections before writing backup).
+ * @param {Object} firestoreDb - Initialized Firestore v8 client instance.
+ * @param {Object} payload - Validated backup payload.
+ * @param {'merge' | 'replace'} [mode='merge'] - Restoration mode.
+ * @returns {Promise<{ restoredCounts: Object, mode: string }>} Summary of restored items.
+ */
+async function restorePortableBackupPayload(firestoreDb, payload, mode = "merge") {
+    if (!firestoreDb || typeof firestoreDb.collection !== "function") {
+        throw new Error("Firestore client instance is required to restore backup.");
+    }
+
+    const restoreMode = mode === "replace" ? "replace" : "merge";
+    const cols = payload.collections || {};
+    const estoqueItems = Array.isArray(cols.estoque) ? cols.estoque : [];
+    const listaItems = Array.isArray(cols.lista_atual) ? cols.lista_atual : [];
+    const produtoItems = Array.isArray(cols.produtos) ? cols.produtos : [];
+    const mercadoItems = Array.isArray(cols.mercados) ? cols.mercados : [];
+
+    const restoredCounts = {
+        estoque: 0,
+        lista_atual: 0,
+        produtos: 0,
+        mercados: 0
+    };
+
+    if (restoreMode === "replace") {
+        const targets = ["estoque", "lista_atual", "produtos", "mercados"];
+        for (const colName of targets) {
+            const snap = await firestoreDb.collection(colName).get();
+            const batch = firestoreDb.batch();
+            snap.forEach((doc) => batch.delete(doc.ref));
+            await batch.commit();
+        }
+    }
+
+    // 1. Restore pantry stock (estoque)
+    const existingStockSnap = await firestoreDb.collection("estoque").get();
+    const existingStockByNormName = new Map();
+    existingStockSnap.forEach((doc) => {
+        const d = doc.data() || {};
+        const norm = normalizeBackupItemName(d.nome || d.nomeNormalizado || doc.id);
+        if (norm) existingStockByNormName.set(norm, { id: doc.id, ...d });
+    });
+
+    for (const item of estoqueItems) {
+        const normName = normalizeBackupItemName(item.nome || item.nomeNormalizado);
+        if (!normName) continue;
+
+        const qty = safeNonNegativeInt(item.quantidadeAtual, 0);
+        const minQty = safeNonNegativeInt(item.quantidadeMinima, 0);
+        const local = (item.local || "despensa").toString().trim().toLowerCase() || "despensa";
+        const tipoContagem = (item.tipoContagem || "Unidades").toString().trim() || "Unidades";
+
+        const currentMatch = existingStockByNormName.get(normName);
+        if (restoreMode === "merge" && currentMatch) {
+            const mergedQty = Math.max(safeNonNegativeInt(currentMatch.quantidadeAtual, 0), qty);
+            const mergedMin = Math.max(safeNonNegativeInt(currentMatch.quantidadeMinima, 0), minQty);
+            await firestoreDb.collection("estoque").doc(currentMatch.id).update({
+                quantidadeAtual: mergedQty,
+                quantidadeMinima: mergedMin,
+                local,
+                tipoContagem,
+                atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+            });
+        } else {
+            const ref = await firestoreDb.collection("estoque").add({
+                nome: normName,
+                quantidadeAtual: qty,
+                quantidadeMinima: minQty,
+                local,
+                tipoContagem,
+                atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(),
+                criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            existingStockByNormName.set(normName, { id: ref.id, nome: normName, quantidadeAtual: qty, quantidadeMinima: minQty });
+        }
+        restoredCounts.estoque += 1;
+    }
+
+    // 2. Restore shopping list items (lista_atual)
+    const existingListSnap = await firestoreDb.collection("lista_atual").get();
+    const existingListNames = new Set();
+    existingListSnap.forEach((doc) => {
+        const d = doc.data() || {};
+        const norm = normalizeBackupItemName(d.nome);
+        if (norm) existingListNames.add(norm);
+    });
+
+    for (const item of listaItems) {
+        const normName = normalizeBackupItemName(item.nome);
+        if (!normName) continue;
+
+        if (restoreMode === "merge" && existingListNames.has(normName)) {
+            continue;
+        }
+
+        await firestoreDb.collection("lista_atual").add({
+            nome: normName,
+            noCarrinho: Boolean(item.noCarrinho),
+            precoCarrinho: Number(item.precoCarrinho) || 0,
+            mercadoCarrinho: item.mercadoCarrinho || null,
+            origem: item.origem || "backup",
+            estoqueId: item.estoqueId || null,
+            tipoContagem: item.tipoContagem || "Unidades",
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        existingListNames.add(normName);
+        restoredCounts.lista_atual += 1;
+    }
+
+    // 3. Restore catalog history (produtos)
+    const existingProdSnap = await firestoreDb.collection("produtos").get();
+    const existingProdByNorm = new Map();
+    existingProdSnap.forEach((doc) => {
+        const d = doc.data() || {};
+        const norm = normalizeBackupItemName(d.nome || doc.id);
+        if (norm) existingProdByNorm.set(norm, { id: doc.id, ...d });
+    });
+
+    for (const prod of produtoItems) {
+        const normName = normalizeBackupItemName(prod.nome);
+        if (!normName) continue;
+
+        const cleanProd = { ...prod };
+        delete cleanProd.id;
+        cleanProd.nome = normName;
+
+        const existingProd = existingProdByNorm.get(normName);
+        if (restoreMode === "merge" && existingProd) {
+            const merged = { ...existingProd, ...cleanProd };
+            delete merged.id;
+            await firestoreDb.collection("produtos").doc(existingProd.id).update(merged);
+        } else {
+            const ref = await firestoreDb.collection("produtos").add(cleanProd);
+            existingProdByNorm.set(normName, { id: ref.id, ...cleanProd });
+        }
+        restoredCounts.produtos += 1;
+    }
+
+    // 4. Restore markets (mercados)
+    const existingMarketSnap = await firestoreDb.collection("mercados").get();
+    const existingMarketNames = new Set();
+    existingMarketSnap.forEach((doc) => {
+        const mName = (doc.data()?.nome || "").toString().trim();
+        if (mName) existingMarketNames.add(mName.toLowerCase());
+    });
+
+    for (const market of mercadoItems) {
+        const mName = (market?.nome || "").toString().trim();
+        if (!mName) continue;
+        const mKey = mName.toLowerCase();
+        if (restoreMode === "merge" && existingMarketNames.has(mKey)) {
+            continue;
+        }
+        await firestoreDb.collection("mercados").add({
+            nome: mName,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        existingMarketNames.add(mKey);
+        restoredCounts.mercados += 1;
+    }
+
+    return {
+        restoredCounts,
+        mode: restoreMode
+    };
+}
+
+/**
+ * Mounts lightweight Backup & Restore controls inside a target container element
+ * and wires export + merge/replace restore actions.
+ * @param {Object} options - Mounting configuration.
+ * @param {HTMLElement} options.container - Target DOM element to append backup UI into.
+ * @param {Object} options.firestoreDb - Firestore v8 database reference.
+ * @param {Function} [options.onAfterRestore] - Optional callback invoked after restore completes.
+ * @returns {HTMLElement|null} Created backup card element or null if container missing.
+ */
+function mountBackupRestorePanel({ container, firestoreDb, onAfterRestore }) {
+    if (!container) return null;
+
+    const existingPanel = container.querySelector("#backupRestorePanel");
+    if (existingPanel) return existingPanel;
+
+    const panel = document.createElement("section");
+    panel.id = "backupRestorePanel";
+    panel.className = "shopping-item backup-restore-panel";
+    panel.innerHTML = `
+        <div class="item-top-row">
+            <div>
+                <span class="item-name">💾 Backup &amp; Restauração (JSON)</span>
+            </div>
+        </div>
+        <div class="price-hint">
+            Exporte um arquivo .json portátil ou restaure dados sem duplicar itens.
+        </div>
+        <div class="backup-mode-row">
+            <label for="backupRestoreModeSelect" class="backup-mode-label">Modo ao restaurar:</label>
+            <select id="backupRestoreModeSelect" class="backup-mode-select">
+                <option value="merge">Mesclar (preserva dados atuais)</option>
+                <option value="replace">Substituir tudo pelo backup</option>
+            </select>
+        </div>
+        <div class="pantry-card-actions">
+            <button type="button" id="exportBackupJsonBtn" class="secondary-btn backup-action-btn">⬇️ Exportar JSON</button>
+            <button type="button" id="importBackupJsonBtn" class="suggestion-add-btn backup-action-btn">⬆️ Restaurar JSON</button>
+            <input type="file" id="importBackupFileInput" accept="application/json,.json" class="hidden">
+        </div>
+        <small id="backupStatusFeedback" class="backup-status-text hidden"></small>
+    `;
+
+    const modeSelect = panel.querySelector("#backupRestoreModeSelect");
+    const exportBtn = panel.querySelector("#exportBackupJsonBtn");
+    const importBtn = panel.querySelector("#importBackupJsonBtn");
+    const fileInput = panel.querySelector("#importBackupFileInput");
+    const statusEl = panel.querySelector("#backupStatusFeedback");
+
+    const showStatus = (message, isError = false) => {
+        if (!statusEl) return;
+        statusEl.textContent = message;
+        statusEl.classList.remove("hidden");
+        statusEl.style.color = isError ? "#b91c1c" : "#0f766e";
+    };
+
+    if (exportBtn) {
+        exportBtn.addEventListener("click", async () => {
+            exportBtn.disabled = true;
+            try {
+                const payload = await buildPortableBackupPayload(firestoreDb);
+                const fileName = downloadBackupJsonFile(payload);
+                showStatus(`Backup exportado: ${fileName}`);
+            } catch (error) {
+                console.error("[Backup Export] Error:", error);
+                showStatus(error.message || "Falha ao exportar backup JSON.", true);
+            } finally {
+                exportBtn.disabled = false;
+            }
+        });
+    }
+
+    if (importBtn && fileInput) {
+        importBtn.addEventListener("click", () => {
+            fileInput.value = "";
+            fileInput.click();
+        });
+
+        fileInput.addEventListener("change", async (event) => {
+            const file = event.target?.files?.[0];
+            if (!file) return;
+
+            const selectedMode = modeSelect ? modeSelect.value : "merge";
+            if (selectedMode === "replace") {
+                const confirmed = confirm(
+                    "Modo 'Substituir tudo' apagará os registros atuais antes de aplicar o backup. Deseja continuar?"
+                );
+                if (!confirmed) return;
+            }
+
+            importBtn.disabled = true;
+            try {
+                const payload = await parseAndValidateBackupFile(file);
+                const result = await restorePortableBackupPayload(firestoreDb, payload, selectedMode);
+                const c = result.restoredCounts;
+                showStatus(
+                    `Restaurado (${result.mode === "replace" ? "Substituir" : "Mesclar"}): ` +
+                    `${c.estoque} despensa, ${c.lista_atual} lista, ${c.produtos} catálogo, ${c.mercados} mercados.`
+                );
+                if (typeof onAfterRestore === "function") {
+                    await onAfterRestore();
+                }
+            } catch (error) {
+                console.error("[Backup Restore] Error:", error);
+                showStatus(error.message || "Falha ao restaurar backup JSON.", true);
+            } finally {
+                importBtn.disabled = false;
+            }
+        });
+    }
+
+    container.appendChild(panel);
+    return panel;
+}
+
+window.BackupRestoreModule = {
+    BACKUP_SCHEMA_VERSION,
+    BACKUP_APP_ID,
+    buildPortableBackupPayload,
+    downloadBackupJsonFile,
+    parseAndValidateBackupFile,
+    restorePortableBackupPayload,
+    mountBackupRestorePanel
+};

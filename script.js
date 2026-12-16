@@ -2,8 +2,9 @@
  * @fileoverview Main application controller for Compra & Despensa PWA.
  * @architecture Coordinates shopping list, cart state, price history autocomplete,
  * dismissible suggestion state (re-accessible via autocomplete search), product renaming/merging,
- * direct Pantry creation in "Unidades", backstage minimum threshold configuration, and
- * batch unit confirmation when finalizing cart items into household stock.
+ * direct Pantry creation in "Unidades", backstage minimum threshold configuration,
+ * batch unit confirmation when finalizing cart items into household stock, and portable
+ * JSON backup/restore panel mounting.
  */
 
 // =================================================================
@@ -418,7 +419,8 @@ const sendPantryItemToList = async (stockItem) => {
 /**
  * Renders the clean Pantry view: quick direct item entry in "Unidades", +/- quantity
  * steppers, discreet alert only when stock reaches or drops below quantidadeMinima,
- * backstage minimum threshold editor, and duplicate-safe "+ Lista" action.
+ * backstage minimum threshold editor, duplicate-safe "+ Lista" action, and portable
+ * JSON backup/restore panel.
  * @returns {void}
  */
 const renderPantryInventory = () => {
@@ -503,89 +505,99 @@ const renderPantryInventory = () => {
             ? 'Nenhum item na despensa ainda. Cadastre acima ou finalize uma compra para adicionar.'
             : `Nenhum item registrado em ${capitalize(selectedPantryLocation)} no momento.`;
         pantryListUI.appendChild(emptyLi);
-        return;
+    } else {
+        filteredItems.forEach((item) => {
+            const normName = normalizeStr(item.nome);
+            const qty = parseNonNegativeInt(item.quantidadeAtual, 0);
+            const minQty = parseNonNegativeInt(item.quantidadeMinima, 0);
+            const unitLabel = item.tipoContagem || DEFAULT_UNIT_LABEL;
+            const locationLabel = capitalize(normalizeStockLocation(item.local));
+            // Why: Only surface a discreet visual low-stock alert when minQty > 0 and stock <= minQty.
+            const isLowStock = minQty > 0 && qty <= minQty;
+            const alreadyInList = isAlreadyInShoppingList(normName);
+
+            const li = document.createElement('li');
+            li.className = `shopping-item ${isLowStock ? 'promo-alert' : ''}`;
+            li.innerHTML = `
+                <div class="item-top-row">
+                    <div>
+                        <span class="item-name">${capitalize(normName)}</span>
+                        ${isLowStock ? '<span class="badge-promo-only">⚠️ Repor</span>' : ''}
+                    </div>
+                    <span class="pantry-badge">${locationLabel}</span>
+                </div>
+                <div class="price-hint">
+                    <strong>${qty}</strong> ${unitLabel}
+                </div>
+                <div class="pantry-card-actions">
+                    <div class="pantry-stepper">
+                        <button type="button" class="secondary-btn pantry-step-btn" data-delta="-1" ${qty <= 0 ? 'disabled' : ''} aria-label="Diminuir quantidade de ${capitalize(normName)}">−</button>
+                        <span class="pantry-qty-display">${qty}</span>
+                        <button type="button" class="secondary-btn pantry-step-btn" data-delta="1" aria-label="Aumentar quantidade de ${capitalize(normName)}">+</button>
+                    </div>
+                    <div class="pantry-right-actions">
+                        <button type="button" class="secondary-btn pantry-min-toggle-btn" title="Ajustar quantidade mínima nos bastidores">Mín: ${minQty}</button>
+                        <button type="button" class="suggestion-add-btn pantry-to-list-btn" ${alreadyInList ? 'disabled' : ''}>
+                            ${alreadyInList ? '✓ Na lista' : '+ Lista'}
+                        </button>
+                    </div>
+                </div>
+                <div class="pantry-backstage-row hidden">
+                    <label class="pantry-backstage-label">
+                        Qtd. mínima para sinalizar:
+                        <input type="number" class="pantry-min-input" min="0" step="1" value="${minQty}">
+                    </label>
+                    <button type="button" class="secondary-btn pantry-save-min-btn">Salvar</button>
+                </div>
+            `;
+
+            li.querySelectorAll('.pantry-step-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const delta = parseInt(btn.dataset.delta, 10) || 0;
+                    adjustPantryStock(item.id, qty, delta);
+                });
+            });
+
+            const minToggleBtn = li.querySelector('.pantry-min-toggle-btn');
+            const backstageRow = li.querySelector('.pantry-backstage-row');
+            const minInput = li.querySelector('.pantry-min-input');
+            const saveMinBtn = li.querySelector('.pantry-save-min-btn');
+
+            if (minToggleBtn && backstageRow) {
+                minToggleBtn.addEventListener('click', () => {
+                    backstageRow.classList.toggle('hidden');
+                    if (!backstageRow.classList.contains('hidden') && minInput) {
+                        minInput.focus();
+                    }
+                });
+            }
+
+            if (saveMinBtn && minInput) {
+                saveMinBtn.addEventListener('click', async () => {
+                    await updatePantryMinThreshold(item.id, minInput.value);
+                    if (backstageRow) backstageRow.classList.add('hidden');
+                });
+            }
+
+            const addToListBtn = li.querySelector('.pantry-to-list-btn');
+            if (addToListBtn && !alreadyInList) {
+                addToListBtn.addEventListener('click', () => sendPantryItemToList(item));
+            }
+
+            pantryListUI.appendChild(li);
+        });
     }
 
-    filteredItems.forEach((item) => {
-        const normName = normalizeStr(item.nome);
-        const qty = parseNonNegativeInt(item.quantidadeAtual, 0);
-        const minQty = parseNonNegativeInt(item.quantidadeMinima, 0);
-        const unitLabel = item.tipoContagem || DEFAULT_UNIT_LABEL;
-        const locationLabel = capitalize(normalizeStockLocation(item.local));
-        // Why: Only surface a discreet visual low-stock alert when minQty > 0 and stock <= minQty.
-        const isLowStock = minQty > 0 && qty <= minQty;
-        const alreadyInList = isAlreadyInShoppingList(normName);
-
-        const li = document.createElement('li');
-        li.className = `shopping-item ${isLowStock ? 'promo-alert' : ''}`;
-        li.innerHTML = `
-            <div class="item-top-row">
-                <div>
-                    <span class="item-name">${capitalize(normName)}</span>
-                    ${isLowStock ? '<span class="badge-promo-only">⚠️ Repor</span>' : ''}
-                </div>
-                <span class="pantry-badge">${locationLabel}</span>
-            </div>
-            <div class="price-hint">
-                <strong>${qty}</strong> ${unitLabel}
-            </div>
-            <div class="pantry-card-actions">
-                <div class="pantry-stepper">
-                    <button type="button" class="secondary-btn pantry-step-btn" data-delta="-1" ${qty <= 0 ? 'disabled' : ''} aria-label="Diminuir quantidade de ${capitalize(normName)}">−</button>
-                    <span class="pantry-qty-display">${qty}</span>
-                    <button type="button" class="secondary-btn pantry-step-btn" data-delta="1" aria-label="Aumentar quantidade de ${capitalize(normName)}">+</button>
-                </div>
-                <div class="pantry-right-actions">
-                    <button type="button" class="secondary-btn pantry-min-toggle-btn" title="Ajustar quantidade mínima nos bastidores">Mín: ${minQty}</button>
-                    <button type="button" class="suggestion-add-btn pantry-to-list-btn" ${alreadyInList ? 'disabled' : ''}>
-                        ${alreadyInList ? '✓ Na lista' : '+ Lista'}
-                    </button>
-                </div>
-            </div>
-            <div class="pantry-backstage-row hidden">
-                <label class="pantry-backstage-label">
-                    Qtd. mínima para sinalizar:
-                    <input type="number" class="pantry-min-input" min="0" step="1" value="${minQty}">
-                </label>
-                <button type="button" class="secondary-btn pantry-save-min-btn">Salvar</button>
-            </div>
-        `;
-
-        li.querySelectorAll('.pantry-step-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const delta = parseInt(btn.dataset.delta, 10) || 0;
-                adjustPantryStock(item.id, qty, delta);
-            });
+    if (window.BackupRestoreModule && typeof window.BackupRestoreModule.mountBackupRestorePanel === 'function') {
+        window.BackupRestoreModule.mountBackupRestorePanel({
+            container: pantryListUI,
+            firestoreDb: db,
+            onAfterRestore: async () => {
+                await loadCatalogCache();
+                renderPantryInventory();
+            }
         });
-
-        const minToggleBtn = li.querySelector('.pantry-min-toggle-btn');
-        const backstageRow = li.querySelector('.pantry-backstage-row');
-        const minInput = li.querySelector('.pantry-min-input');
-        const saveMinBtn = li.querySelector('.pantry-save-min-btn');
-
-        if (minToggleBtn && backstageRow) {
-            minToggleBtn.addEventListener('click', () => {
-                backstageRow.classList.toggle('hidden');
-                if (!backstageRow.classList.contains('hidden') && minInput) {
-                    minInput.focus();
-                }
-            });
-        }
-
-        if (saveMinBtn && minInput) {
-            saveMinBtn.addEventListener('click', async () => {
-                await updatePantryMinThreshold(item.id, minInput.value);
-                if (backstageRow) backstageRow.classList.add('hidden');
-            });
-        }
-
-        const addToListBtn = li.querySelector('.pantry-to-list-btn');
-        if (addToListBtn && !alreadyInList) {
-            addToListBtn.addEventListener('click', () => sendPantryItemToList(item));
-        }
-
-        pantryListUI.appendChild(li);
-    });
+    }
 };
 
 // Real-time listener for household stock

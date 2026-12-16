@@ -1,8 +1,8 @@
 /**
  * @fileoverview Firebase v8 initialization with multi-tab offline persistence for Compra & Despensa.
- * @architecture Initializes the shared Firebase app and Firestore client used across shopping list
- * and pantry modules, enabling local cache persistence so reads and queued writes survive
- * intermittent connectivity inside supermarkets without blocking multi-tab usage.
+ * @architecture Initializes the shared Firebase app and Firestore client used across shopping list,
+ * pantry inventory, and backup/restore modules, enabling local cache persistence so reads and
+ * queued writes survive intermittent connectivity inside supermarkets without blocking multi-tab usage.
  */
 
 const firebaseConfig = {

@@ -2,7 +2,8 @@
  * @fileoverview Mobile-first stylesheet for Compra & Despensa PWA.
  * @architecture Defines responsive layout tokens, thumb-zone bottom navigation with 16px+
  * typography to avoid mobile auto-zoom, clean daily Pantry cards with backstage threshold
- * controls, dismissible autocomplete suggestions, and checkout unit confirmation rows.
+ * controls, dismissible autocomplete suggestions, checkout unit confirmation rows, and
+ * portable JSON backup/restore panel controls.
  */
 
 /* ================================================================= */
@@ -572,6 +573,53 @@ body {
     color: #475569;
     font-size: 0.92rem;
     line-height: 1.45;
+}
+
+/* ================================================================= */
+/* PORTABLE JSON BACKUP & RESTORE PANEL                             */
+/* ================================================================= */
+.backup-restore-panel {
+    border-left-color: #2563eb;
+    margin-top: 8px;
+}
+
+.backup-mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.backup-mode-label {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #334155;
+}
+
+.backup-mode-select {
+    flex: 1;
+    min-width: 190px;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.9rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+}
+
+.backup-action-btn {
+    flex: 1;
+    min-height: 44px;
+    font-size: 0.9rem;
+}
+
+.backup-status-text {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.35;
 }
 
 /* ================================================================= */
