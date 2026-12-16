@@ -1,7 +1,8 @@
 /**
- * @fileoverview Firebase v8 initialization with offline persistence for Compra & Despensa.
- * Keeps existing v8 collection usage compatible while enabling local cache resilience
- * when network connectivity drops inside supermarkets.
+ * @fileoverview Firebase v8 initialization with multi-tab offline persistence for Compra & Despensa.
+ * @architecture Initializes the shared Firebase app and Firestore client used across shopping list
+ * and pantry modules, enabling local cache persistence so reads and queued writes survive
+ * intermittent connectivity inside supermarkets without blocking multi-tab usage.
  */
 
 const firebaseConfig = {
@@ -17,8 +18,8 @@ firebase.initializeApp(firebaseConfig);
 
 const db = firebase.firestore();
 
-// Enable multi-tab offline persistence so cached reads and queued writes survive
-// temporary network drops without breaking when another tab or window is open.
+// Why: Enable multi-tab offline persistence so cached reads and queued writes survive
+// network drops inside stores while gracefully handling multiple open tabs or unsupported browsers.
 db.enablePersistence({ synchronizeTabs: true }).catch((error) => {
   if (error && error.code === "failed-precondition") {
     console.warn(

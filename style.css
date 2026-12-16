@@ -1,13 +1,13 @@
 /**
  * @fileoverview Mobile-first stylesheet for Compra & Despensa PWA.
- * Preserves shopping list, cart, and modal styling while adding thumb-zone
- * bottom tab navigation, quick Pantry creation, backstage minimum threshold
- * controls, and per-item checkout unit confirmation rows.
+ * @architecture Defines responsive layout tokens, thumb-zone bottom navigation with 16px+
+ * typography to avoid mobile auto-zoom, clean daily Pantry cards with backstage threshold
+ * controls, dismissible autocomplete suggestions, and checkout unit confirmation rows.
  */
 
-/* ========================================= */
-/* RESET E BASE MOBILE-FIRST                 */
-/* ========================================= */
+/* ================================================================= */
+/* RESET & BASE MOBILE-FIRST                                         */
+/* ================================================================= */
 * {
     box-sizing: border-box;
     margin: 0;
@@ -18,8 +18,8 @@
 body {
     background-color: #f4f6f8;
     color: #1f2937;
-    /* Reserve space at the bottom so content is never hidden behind the fixed tab bar */
-    padding-bottom: 92px;
+    /* Why: Keep bottom clearance above the fixed thumb-zone tab bar so last cards remain reachable. */
+    padding-bottom: 96px;
 }
 
 .hidden {
@@ -41,9 +41,9 @@ body {
     flex-direction: column;
 }
 
-/* ========================================= */
-/* CABEÇALHO                                 */
-/* ========================================= */
+/* ================================================================= */
+/* HEADER                                                            */
+/* ================================================================= */
 .app-header {
     background: #ffffff;
     border-radius: 12px;
@@ -58,9 +58,9 @@ body {
     text-align: center;
 }
 
-/* ========================================= */
-/* BUSCA UNIFICADA E AUTOCOMPLETE            */
-/* ========================================= */
+/* ================================================================= */
+/* UNIFIED SEARCH & AUTOCOMPLETE                                     */
+/* ================================================================= */
 .search-section {
     position: relative;
     margin-bottom: 18px;
@@ -74,8 +74,10 @@ body {
 
 .input-wrapper input {
     width: 100%;
-    padding: 14px 40px 14px 14px;
-    font-size: 1rem;
+    padding: 14px 44px 14px 14px;
+    min-height: 48px;
+    /* Why: 16px minimum prevents iOS/Android input auto-zoom on focus. */
+    font-size: 16px;
     border: 2px solid #cbd5e1;
     border-radius: 12px;
     background: #ffffff;
@@ -89,18 +91,17 @@ body {
 
 .clear-btn {
     position: absolute;
-    right: 12px;
+    right: 10px;
     background: #e2e8f0;
     border: none;
     border-radius: 50%;
-    width: 28px;
-    height: 28px;
-    font-size: 0.85rem;
+    width: 32px;
+    height: 32px;
+    font-size: 0.9rem;
     color: #475569;
     cursor: pointer;
 }
 
-/* Dropdown de Sugestões */
 .autocomplete-dropdown {
     background: #ffffff;
     border: 1px solid #cbd5e1;
@@ -127,6 +128,7 @@ body {
 
 .suggestion-info {
     flex: 1;
+    min-width: 0;
 }
 
 .suggestion-title {
@@ -150,6 +152,20 @@ body {
     display: flex;
     align-items: center;
     gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.suggestion-dismiss-btn {
+    background: #ffffff;
+    color: #64748b;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+    min-height: 44px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
 }
 
 .suggestion-edit-btn {
@@ -157,8 +173,9 @@ body {
     border: 1px solid #cbd5e1;
     border-radius: 8px;
     padding: 8px 10px;
+    min-width: 44px;
     min-height: 44px;
-    font-size: 0.85rem;
+    font-size: 0.88rem;
     cursor: pointer;
 }
 
@@ -181,7 +198,6 @@ body {
     cursor: not-allowed;
 }
 
-/* Ação para Item Inédito */
 .new-item-action {
     background: #ffffff;
     border: 1px dashed #93c5fd;
@@ -194,7 +210,7 @@ body {
 }
 
 .promo-only-flag {
-    font-size: 0.9rem;
+    font-size: 0.92rem;
     color: #334155;
     display: flex;
     align-items: center;
@@ -209,14 +225,14 @@ body {
     color: #ffffff;
     border: none;
     border-radius: 8px;
-    font-size: 0.98rem;
+    font-size: 16px;
     font-weight: 700;
     cursor: pointer;
 }
 
-/* ========================================= */
-/* LISTA DE COMPRAS E CARRINHO               */
-/* ========================================= */
+/* ================================================================= */
+/* SHOPPING LIST & CART                                              */
+/* ================================================================= */
 .section-header {
     display: flex;
     justify-content: space-between;
@@ -268,7 +284,7 @@ body {
 .item-row-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
 }
 
 .edit-item-btn, .delete-item-btn {
@@ -276,8 +292,8 @@ body {
     border: none;
     color: #64748b;
     font-size: 1.05rem;
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 4px 6px;
     cursor: pointer;
     border-radius: 6px;
@@ -290,15 +306,16 @@ body {
 .badge-promo-only {
     background: #fef3c7;
     color: #b45309;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     font-weight: 700;
-    padding: 2px 7px;
+    padding: 2px 8px;
     border-radius: 6px;
     border: 1px solid #fcd34d;
+    margin-left: 6px;
 }
 
 .price-hint {
-    font-size: 0.83rem;
+    font-size: 0.85rem;
     color: #475569;
     line-height: 1.4;
 }
@@ -306,17 +323,16 @@ body {
 .buy-button {
     width: 100%;
     padding: 12px;
-    min-height: 44px;
+    min-height: 46px;
     background: #16a34a;
     color: #ffffff;
     border: none;
     border-radius: 8px;
-    font-size: 1rem;
+    font-size: 16px;
     font-weight: 700;
     cursor: pointer;
 }
 
-/* Seção Carrinho */
 .cart-section {
     margin-top: 26px;
     padding-top: 18px;
@@ -330,8 +346,8 @@ body {
     border-radius: 8px;
     padding: 10px 14px;
     min-height: 44px;
-    font-size: 0.85rem;
-    font-weight: 600;
+    font-size: 0.9rem;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -370,13 +386,14 @@ body {
     border-radius: 6px;
     padding: 8px 12px;
     min-height: 44px;
-    font-size: 0.82rem;
+    font-size: 0.85rem;
+    font-weight: 600;
     cursor: pointer;
 }
 
-/* ========================================= */
-/* DESPENSA & ESTOQUE DOMÉSTICO              */
-/* ========================================= */
+/* ================================================================= */
+/* PANTRY & HOUSEHOLD STOCK                                          */
+/* ================================================================= */
 .pantry-banner {
     background: #ffffff;
     border-radius: 12px;
@@ -485,7 +502,7 @@ body {
     flex: 0 0 auto;
     padding: 8px 12px;
     min-height: 44px;
-    font-size: 0.84rem;
+    font-size: 0.85rem;
 }
 
 .pantry-backstage-row {
@@ -501,7 +518,7 @@ body {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.86rem;
+    font-size: 0.88rem;
     font-weight: 600;
     color: #334155;
 }
@@ -509,7 +526,7 @@ body {
 .pantry-min-input {
     width: 72px;
     padding: 8px;
-    min-height: 40px;
+    min-height: 44px;
     font-size: 16px;
     font-weight: 700;
     text-align: center;
@@ -520,17 +537,17 @@ body {
 .pantry-save-min-btn {
     flex: 0 0 auto;
     padding: 8px 14px;
-    min-height: 40px;
+    min-height: 44px;
     background: #0f766e;
     color: #ffffff;
 }
 
 .pantry-step-btn {
     flex: 0 0 auto;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: 46px;
+    min-height: 46px;
     padding: 0 12px;
-    font-size: 1.15rem;
+    font-size: 1.2rem;
 }
 
 .pantry-step-btn:disabled {
@@ -541,7 +558,7 @@ body {
 .pantry-qty-display {
     min-width: 32px;
     text-align: center;
-    font-size: 1.05rem;
+    font-size: 1.08rem;
     font-weight: 800;
     color: #0f172a;
 }
@@ -557,9 +574,9 @@ body {
     line-height: 1.45;
 }
 
-/* ========================================= */
-/* BARRA INFERIOR THUMB-ZONE (16PX MÍNIMO)    */
-/* ========================================= */
+/* ================================================================= */
+/* BOTTOM THUMB-ZONE NAVIGATION BAR (16PX MINIMUM)                   */
+/* ================================================================= */
 .bottom-nav {
     position: fixed;
     left: 0;
@@ -585,7 +602,6 @@ body {
     border: none;
     border-top: 3px solid transparent;
     color: #475569;
-    /* 16px minimum font size prevents mobile auto-zoom on tap/focus */
     font-size: 16px;
     font-weight: 700;
     cursor: pointer;
@@ -608,9 +624,9 @@ body {
     line-height: 1.2;
 }
 
-/* ========================================= */
-/* MODAIS (COMPRA, CHECKOUT E EDIÇÃO)        */
-/* ========================================= */
+/* ================================================================= */
+/* MODALS (PURCHASE, CHECKOUT & NAME EDIT)                           */
+/* ================================================================= */
 .modal-overlay {
     position: fixed;
     inset: 0;
@@ -660,8 +676,8 @@ body {
     background: #f1f5f9;
     border: none;
     border-radius: 50%;
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     font-size: 1rem;
     cursor: pointer;
 }
@@ -719,7 +735,7 @@ body {
 
 .form-group label {
     display: block;
-    font-size: 0.85rem;
+    font-size: 0.88rem;
     font-weight: 700;
     color: #334155;
     margin-bottom: 6px;
@@ -730,7 +746,8 @@ body {
 .form-group select {
     width: 100%;
     padding: 12px;
-    font-size: 1.05rem;
+    min-height: 46px;
+    font-size: 16px;
     border: 1px solid #cbd5e1;
     border-radius: 8px;
     background: #ffffff;
@@ -772,7 +789,7 @@ body {
     background: #f8fafc;
     border-radius: 8px;
     font-weight: 700;
-    font-size: 0.85rem;
+    font-size: 0.88rem;
     color: #475569;
     cursor: pointer;
 }
@@ -818,11 +835,12 @@ body {
 .secondary-btn {
     flex: 1;
     padding: 13px;
-    min-height: 44px;
+    min-height: 46px;
     background: #e2e8f0;
     color: #334155;
     border: none;
     border-radius: 8px;
+    font-size: 16px;
     font-weight: 700;
     cursor: pointer;
 }
@@ -830,11 +848,12 @@ body {
 .confirm-btn {
     flex: 2;
     padding: 13px;
-    min-height: 44px;
+    min-height: 46px;
     background: #16a34a;
     color: #ffffff;
     border: none;
     border-radius: 8px;
+    font-size: 16px;
     font-weight: 700;
     cursor: pointer;
 }

@@ -15,9 +15,9 @@
             <h1 id="mainScreenTitle">🛒 Lista Inteligente</h1>
         </header>
 
-        <!-- View 1: Shopping List & Cart -->
+        <!-- View 1: Shopping List & Cart (no financial totals for fast supermarket flow) -->
         <main id="listaView" class="tab-view">
-            <!-- Área de Busca Unificada e Autocomplete -->
+            <!-- Unified Search & Autocomplete Section -->
             <section class="search-section">
                 <div class="input-wrapper">
                     <input
@@ -26,22 +26,22 @@
                         placeholder="Buscar preço ou adicionar item (ex: leite, café)..."
                         autocomplete="off"
                     >
-                    <button id="clearSearchBtn" class="clear-btn hidden" title="Limpar busca">✕</button>
+                    <button type="button" id="clearSearchBtn" class="clear-btn hidden" title="Limpar busca">✕</button>
                 </div>
 
-                <!-- Dropdown de Sugestões (Autocomplete com Raio-X de Preços) -->
+                <!-- Autocomplete Suggestions Dropdown -->
                 <div id="autocompleteDropdown" class="autocomplete-dropdown hidden"></div>
 
-                <!-- Botão para cadastrar item inédito (aparece quando o texto não existe no catálogo) -->
+                <!-- Action to Add New Catalog Item -->
                 <div id="newItemAction" class="new-item-action hidden">
                     <label class="promo-only-flag">
                         <input type="checkbox" id="newItemPromoOnly"> 🎯 Comprar só na promo
                     </label>
-                    <button id="addNewButton" class="primary-btn">+ Adicionar Novo Item</button>
+                    <button type="button" id="addNewButton" class="primary-btn">+ Adicionar Novo Item</button>
                 </div>
             </section>
 
-            <!-- Lista de Compras Pendente -->
+            <!-- Pending Shopping List -->
             <section class="list-section">
                 <div class="section-header">
                     <h2>Para Comprar (<span id="pendingCount">0</span>)</h2>
@@ -49,11 +49,11 @@
                 <ul id="shoppingList" class="shopping-list"></ul>
             </section>
 
-            <!-- Seção de Itens Já Colocados no Carrinho (Sessão Atual) -->
+            <!-- Items Marked in Cart (Stock is not mutated until checkout confirmation) -->
             <section id="cartSection" class="cart-section hidden">
                 <div class="section-header">
                     <h2>No Carrinho (<span id="cartCount">0</span>)</h2>
-                    <button id="finishShoppingBtn" class="finish-btn">Finalizar Compra</button>
+                    <button type="button" id="finishShoppingBtn" class="finish-btn">Finalizar Compra</button>
                 </div>
                 <ul id="cartList" class="cart-list"></ul>
             </section>
@@ -67,7 +67,7 @@
                     <span id="pantryCountBadge" class="pantry-badge">0 itens</span>
                 </div>
                 <p class="pantry-helper">
-                    Controle por unidades e envie itens baixos para a lista em 1 toque.
+                    Controle por Unidades e envie para a lista em 1 toque. Limite mínimo ajustável nos bastidores.
                 </p>
                 <div class="pantry-filter-row" role="group" aria-label="Filtro de local da despensa">
                     <button type="button" class="filter-chip active" data-location="todos">Todos</button>
@@ -84,7 +84,7 @@
         </main>
     </div>
 
-    <!-- Bottom Thumb-Zone Navigation Bar (16px minimum font size to prevent mobile auto-zoom) -->
+    <!-- Bottom Thumb-Zone Navigation Bar (16px minimum font size prevents mobile auto-zoom) -->
     <nav class="bottom-nav" aria-label="Navegação principal">
         <button type="button" id="tabListaBtn" class="nav-tab active" data-target-tab="lista">
             <span class="nav-icon" aria-hidden="true">🛒</span>
@@ -96,19 +96,19 @@
         </button>
     </nav>
 
-    <!-- Modal Visual de Registro de Compra -->
+    <!-- Purchase Registration Modal (Moves item to Cart without altering Pantry stock) -->
     <div id="buyModal" class="modal-overlay hidden">
         <div class="modal-card">
             <div class="modal-header">
                 <h3 id="modalProductTitle">Registrar Compra</h3>
-                <button id="closeModalBtn" class="close-modal">✕</button>
+                <button type="button" id="closeModalBtn" class="close-modal">✕</button>
             </div>
 
             <form id="buyForm">
                 <input type="hidden" id="modalItemId">
                 <input type="hidden" id="modalItemName">
 
-                <!-- 1. Preço Unitário / Pago -->
+                <!-- 1. Price Paid -->
                 <div class="form-group">
                     <label for="modalPriceInput">Valor Pago ($)</label>
                     <input
@@ -122,7 +122,7 @@
                     >
                 </div>
 
-                <!-- 2. Quantidade e Unidade (Cálculo por 100g/100ml/1un) -->
+                <!-- 2. Package Measure & Unit -->
                 <div class="form-group">
                     <label>Tamanho / Peso da Embalagem</label>
                     <div class="measure-row">
@@ -146,7 +146,7 @@
                     <small id="unitPreviewHint" class="unit-preview">Custo unitário: $0.00 / un</small>
                 </div>
 
-                <!-- 3. Mercado (Select + Opção de Novo Mercado) -->
+                <!-- 3. Store Selector -->
                 <div class="form-group">
                     <label for="modalMarketSelect">Mercado</label>
                     <select id="modalMarketSelect" required>
@@ -160,7 +160,7 @@
                     >
                 </div>
 
-                <!-- 4. Opções de Promoção -->
+                <!-- 4. Promotion Flags -->
                 <div class="form-group checkbox-group">
                     <label class="toggle-label">
                         <input type="checkbox" id="modalIsPromo">
@@ -180,7 +180,7 @@
         </div>
     </div>
 
-    <!-- Modal de Conferência de Unidades ao Finalizar Compra (Carrinho -> Despensa) -->
+    <!-- Checkout Unit Confirmation Modal (Cart -> Pantry Stock) -->
     <div id="checkoutModal" class="modal-overlay hidden">
         <div class="modal-card checkout-modal-card">
             <div class="modal-header">
@@ -188,7 +188,7 @@
                 <button type="button" id="closeCheckoutModalBtn" class="close-modal">✕</button>
             </div>
             <p class="checkout-helper">
-                Informe quantas <strong>Unidades</strong> de cada item estão entrando na despensa (ex.: 3 sacos de leite, 5 latas de molho).
+                Confirme quantas <strong>Unidades</strong> de cada item entram na despensa antes de salvar.
             </p>
             <form id="checkoutForm">
                 <ul id="checkoutItemsList" class="checkout-items-list"></ul>
@@ -200,12 +200,12 @@
         </div>
     </div>
 
-    <!-- Modal Visual de Edição / Unificação de Nome de Produto -->
+    <!-- Product Rename / Merge Modal -->
     <div id="editNameModal" class="modal-overlay hidden">
         <div class="modal-card">
             <div class="modal-header">
                 <h3>✏️ Corrigir Nome do Produto</h3>
-                <button id="closeEditModalBtn" class="close-modal">✕</button>
+                <button type="button" id="closeEditModalBtn" class="close-modal">✕</button>
             </div>
 
             <form id="editNameForm">
@@ -232,14 +232,14 @@
         </div>
     </div>
 
-    <!-- 1. SDKs do Firebase (Versão V8.10.0) -->
+    <!-- 1. Firebase SDK v8.10.0 -->
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
 
-    <!-- 2. Chaves e Inicialização isoladas no arquivo firebase.js -->
+    <!-- 2. Firebase Initialization -->
     <script src="firebase.js"></script>
 
-    <!-- 3. Lógica Principal do App -->
+    <!-- 3. Main Application Controller -->
     <script src="script.js"></script>
 </body>
 </html>
