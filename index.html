@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Compra &amp; Despensa</title>
+    <title>Tio do Estoque / Entry in my Pantry</title>
+    <link rel="manifest" href="manifest.json">
     <!-- Inline SVG data URI prevents /favicon.ico 404 requests across GitHub Pages and Netlify subpaths -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='36'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="style.css">
@@ -247,10 +248,13 @@
     <!-- 2. Firebase Initialization -->
     <script src="firebase.js"></script>
 
-    <!-- 3. Portable JSON Backup & Restore Module -->
+    <!-- 3. IndexedDB Local-First Storage Module -->
+    <script src="db-indexeddb.js"></script>
+
+    <!-- 4. Portable JSON Backup & Restore Module -->
     <script src="backup-restore.js"></script>
 
-    <!-- 4. Main Application Controller -->
+    <!-- 5. Main Application Controller -->
     <script src="script.js"></script>
 </body>
 </html>
