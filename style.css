@@ -3,7 +3,8 @@
  * @architecture Defines responsive layout tokens, thumb-zone bottom navigation with 16px+
  * typography to avoid mobile auto-zoom, flat daily Pantry cards with backstage threshold
  * controls, collapsible zero-stock drawer for 1-tap list re-addition, dismissible autocomplete
- * suggestions, checkout unit confirmation rows, and portable JSON backup/restore panel controls.
+ * suggestions, checkout unit confirmation rows, portable JSON backup/restore panel controls,
+ * and BYOK receipt scanner UI inside the checkout modal.
  */
 
 /* ================================================================= */
@@ -922,4 +923,88 @@ body {
     font-size: 16px;
     font-weight: 700;
     cursor: pointer;
+}
+
+/* ================================================================= */
+/* BYOK RECEIPT SCANNER (CHECKOUT MODAL)                             */
+/* ================================================================= */
+.scanner-toolbar {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 10px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.scanner-actions-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.scanner-btn {
+    flex: 1;
+    min-height: 44px;
+    font-size: 16px;
+}
+
+.scanner-gear-btn {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+}
+
+.byok-key-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px dashed #cbd5e1;
+}
+
+.byok-key-label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #334155;
+}
+
+.byok-key-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.byok-key-input {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 16px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.scanner-status {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.checkout-item-extra {
+    border-color: #93c5fd;
+    background: #eff6ff;
+}
+
+.badge-scanned-extra {
+    display: inline-block;
+    margin-top: 2px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #1d4ed8;
 }
