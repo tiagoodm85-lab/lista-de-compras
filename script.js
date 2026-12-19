@@ -5,7 +5,8 @@
  * flat Pantry management in "Unidades" (no location filter chips in MVP), hiding zero-stock
  * items from the main active list while exposing a collapsible "Zerados (X)" drawer for 1-tap
  * list re-addition, backstage minimum threshold configuration, batch unit confirmation when
- * finalizing cart items into household stock, and portable JSON backup/restore panel mounting.
+ * finalizing cart items into household stock, BYOK receipt scanner integration inside checkout,
+ * and portable JSON backup/restore panel mounting.
  */
 
 // =================================================================
@@ -1010,7 +1011,8 @@ const renderShoppingAndCart = () => {
 // CHECKOUT MODAL: CONFIRM UNITS PER CART ITEM INTO PANTRY
 // =================================================================
 /**
- * Ensures the checkout unit-confirmation modal exists and binds its batch submission once.
+ * Ensures the checkout unit-confirmation modal exists and binds both its batch
+ * submission and the optional BYOK receipt scanner controls once.
  * @returns {{ modal: HTMLElement|null, list: HTMLElement|null, form: HTMLFormElement|null }} Modal DOM references.
  */
 const ensureCheckoutModalDom = () => {
@@ -1045,7 +1047,7 @@ const ensureCheckoutModalDom = () => {
 
             const qtyByCartId = new Map();
             if (list) {
-                list.querySelectorAll('.checkout-qty-input').forEach((input) => {
+                list.querySelectorAll('.checkout-qty-input[data-cart-id]').forEach((input) => {
                     qtyByCartId.set(input.dataset.cartId, parseNonNegativeInt(input.value, 0));
                 });
             }
@@ -1088,11 +1090,168 @@ const ensureCheckoutModalDom = () => {
                     batch.delete(SHOPPING_LIST_COLLECTION.doc(cartItem.id));
                 }
 
+                // Also credit any extra items scanned from the receipt that were not in the cart
+                if (list) {
+                    const extraInputs = list.querySelectorAll('.checkout-extra-input');
+                    for (const extraInput of extraInputs) {
+                        const extraName = normalizeStr(extraInput.dataset.extraName);
+                        const extraUnits = parseNonNegativeInt(extraInput.value, 0);
+                        if (!extraName || extraUnits <= 0) continue;
+
+                        const linkedDoc = findInventoryDocByName(extraName);
+                        if (linkedDoc) {
+                            const nextStockQty = parseNonNegativeInt(linkedDoc.quantidadeAtual, 0) + extraUnits;
+                            batch.update(INVENTORY_COLLECTION.doc(linkedDoc.id), {
+                                quantidadeAtual: nextStockQty,
+                                atualizadoEm: now
+                            });
+                        } else {
+                            const newStockRef = INVENTORY_COLLECTION.doc();
+                            batch.set(newStockRef, {
+                                nome: extraName,
+                                quantidadeAtual: extraUnits,
+                                quantidadeMinima: 0,
+                                local: DEFAULT_PANTRY_LOCATION,
+                                tipoContagem: DEFAULT_UNIT_LABEL,
+                                criadoEm: now,
+                                atualizadoEm: now
+                            });
+                        }
+                    }
+                }
+
                 await batch.commit();
                 closeFn();
             } catch (error) {
                 console.error('Erro ao efetivar compra e atualizar despensa:', error);
                 alert('Erro ao guardar itens na despensa.');
+            }
+        });
+    }
+
+    // Wire BYOK Receipt Scanner controls once
+    const scanBtn = modal.querySelector('#scanReceiptBtn');
+    const toggleKeyBtn = modal.querySelector('#toggleByokKeyBtn');
+    const keyPanel = modal.querySelector('#byokKeyPanel');
+    const keyInput = modal.querySelector('#byokApiKeyInput');
+    const saveKeyBtn = modal.querySelector('#saveByokKeyBtn');
+    const fileInput = modal.querySelector('#receiptFileInput');
+    const statusEl = modal.querySelector('#receiptScannerStatus');
+
+    const setScannerStatus = (msg, isError = false) => {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.classList.remove('hidden');
+        statusEl.style.color = isError ? '#b91c1c' : '#0f766e';
+    };
+
+    if (toggleKeyBtn && keyPanel && !toggleKeyBtn.dataset.bound) {
+        toggleKeyBtn.dataset.bound = 'true';
+        toggleKeyBtn.addEventListener('click', () => {
+            const isOpening = keyPanel.classList.contains('hidden');
+            keyPanel.classList.toggle('hidden', !isOpening);
+            toggleKeyBtn.setAttribute('aria-expanded', String(isOpening));
+            if (isOpening && keyInput && window.ReceiptScannerModule) {
+                keyInput.value = window.ReceiptScannerModule.getStoredGeminiApiKey();
+                keyInput.focus();
+            }
+        });
+    }
+
+    if (saveKeyBtn && keyInput && !saveKeyBtn.dataset.bound) {
+        saveKeyBtn.dataset.bound = 'true';
+        saveKeyBtn.addEventListener('click', () => {
+            if (!window.ReceiptScannerModule) return;
+            window.ReceiptScannerModule.saveGeminiApiKey(keyInput.value);
+            setScannerStatus(keyInput.value.trim() ? 'Chave API Gemini salva neste aparelho.' : 'Chave removida.');
+            if (keyPanel) keyPanel.classList.add('hidden');
+        });
+    }
+
+    if (scanBtn && fileInput && !scanBtn.dataset.bound) {
+        scanBtn.dataset.bound = 'true';
+        scanBtn.addEventListener('click', () => {
+            if (!window.ReceiptScannerModule || !window.ReceiptScannerModule.getStoredGeminiApiKey()) {
+                if (keyPanel) keyPanel.classList.remove('hidden');
+                setScannerStatus('Configure sua chave API Gemini (BYOK) antes de escanear.', true);
+                if (keyInput) keyInput.focus();
+                return;
+            }
+            fileInput.value = '';
+            fileInput.click();
+        });
+
+        fileInput.addEventListener('change', async (ev) => {
+            const file = ev.target?.files?.[0];
+            if (!file || !window.ReceiptScannerModule || !list) return;
+
+            scanBtn.disabled = true;
+            setScannerStatus('Lendo recibo com Gemini Vision...');
+
+            try {
+                const scannedItems = await window.ReceiptScannerModule.scanReceiptWithGemini(file);
+                if (!scannedItems.length) {
+                    setScannerStatus('Nenhum item de mercado identificado na foto.', true);
+                    return;
+                }
+
+                let matchedCount = 0;
+                let extraCount = 0;
+
+                scannedItems.forEach((scanned) => {
+                    const targetKey = stripAccents(scanned.nome);
+                    const existingInput = Array.from(list.querySelectorAll('.checkout-qty-input')).find((inp) => {
+                        const row = inp.closest('.checkout-item-row');
+                        const rowName = row?.querySelector('.checkout-item-name')?.textContent || '';
+                        return stripAccents(rowName) === targetKey;
+                    });
+
+                    if (existingInput) {
+                        existingInput.value = String(scanned.unidades);
+                        matchedCount += 1;
+                    } else {
+                        const extraLi = document.createElement('li');
+                        extraLi.className = 'checkout-item-row checkout-item-extra';
+                        extraLi.innerHTML = `
+                            <div class="checkout-item-meta">
+                                <span class="checkout-item-name">${capitalize(scanned.nome)}</span>
+                                <span class="checkout-item-unit">${DEFAULT_UNIT_LABEL}</span>
+                                <span class="badge-scanned-extra">📷 Do recibo</span>
+                            </div>
+                            <div class="pantry-stepper">
+                                <button type="button" class="secondary-btn checkout-step-btn" data-delta="-1" aria-label="Diminuir unidades de ${capitalize(scanned.nome)}">−</button>
+                                <input
+                                    type="number"
+                                    class="checkout-qty-input checkout-extra-input"
+                                    data-extra-name="${normalizeStr(scanned.nome)}"
+                                    min="0"
+                                    step="1"
+                                    value="${scanned.unidades}"
+                                    inputmode="numeric"
+                                    required
+                                >
+                                <button type="button" class="secondary-btn checkout-step-btn" data-delta="1" aria-label="Aumentar unidades de ${capitalize(scanned.nome)}">+</button>
+                            </div>
+                        `;
+                        const qtyInp = extraLi.querySelector('.checkout-qty-input');
+                        extraLi.querySelectorAll('.checkout-step-btn').forEach((btn) => {
+                            btn.addEventListener('click', () => {
+                                const delta = parseInt(btn.dataset.delta, 10) || 0;
+                                const cur = parseNonNegativeInt(qtyInp.value, 1);
+                                qtyInp.value = String(Math.max(0, cur + delta));
+                            });
+                        });
+                        list.appendChild(extraLi);
+                        extraCount += 1;
+                    }
+                });
+
+                setScannerStatus(`Recibo lido: ${matchedCount} item(ns) do carrinho atualizado(s) e ${extraCount} extra(s).`);
+            } catch (err) {
+                console.error('[Receipt Scanner] Error:', err);
+                setScannerStatus(err.message || 'Falha ao ler recibo.', true);
+            } finally {
+                scanBtn.disabled = false;
             }
         });
     }
