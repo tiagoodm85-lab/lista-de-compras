@@ -1508,11 +1508,19 @@ const openBuyModal = async (itemId, normName) => {
     modalItemId.value = itemId;
     modalItemName.value = normName;
     modalProductTitle.textContent = `Comprei: ${capitalize(normName)}`;
-    modalPriceInput.value = '';
     modalNewMarketInput.value = '';
     modalNewMarketInput.classList.add('hidden');
-    modalIsPromo.checked = false;
-    modalSoNaPromo.checked = prod?.soNaPromo || false;
+    modalNewMarketInput.required = false;
+
+    // Why: Pre-fill previous purchase details for recurring items so the user can confirm in 1 tap.
+    if (prod && typeof prod.ultimoPreco === 'number' && prod.ultimoPreco > 0) {
+        modalPriceInput.value = prod.ultimoPreco.toFixed(2);
+    } else {
+        modalPriceInput.value = '';
+    }
+
+    modalIsPromo.checked = Boolean(prod?.ultimaCompraEmPromo);
+    modalSoNaPromo.checked = Boolean(prod?.soNaPromo);
 
     const savedQty = prod?.ultimaMedidaQtd || 1;
     const savedUnit = prod?.ultimaMedidaUnidade || 'un';
@@ -1525,11 +1533,17 @@ const openBuyModal = async (itemId, normName) => {
 
     if (prod?.ultimoMercado) {
         modalMarketSelect.value = prod.ultimoMercado;
+    } else {
+        modalMarketSelect.value = '';
     }
 
     updateUnitPreview();
     buyModal.classList.remove('hidden');
-    modalPriceInput.focus();
+
+    // Focus the price input for new items or quick edits without clearing pre-filled values.
+    if (!modalPriceInput.value) {
+        modalPriceInput.focus();
+    }
 };
 
 const closeBuyModal = () => {
