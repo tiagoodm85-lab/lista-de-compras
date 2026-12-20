@@ -2,8 +2,8 @@
  * @fileoverview BYOK (Bring Your Own Key) Receipt Scanner module for Compra & Despensa.
  * @architecture Compresses receipt photos client-side into base64 JPEG and queries the
  * Gemini Vision REST endpoint using a user-supplied API key stored solely in localStorage.
- * Returns normalized grocery items ({ nome, unidades, precoUnitario }) so checkoutModal
- * can pre-fill unit counts before committing to Firebase Firestore.
+ * Aggregates duplicate receipt lines into summed unit counts and prioritizes matching
+ * against active cart item names so checkout requires only a 1-tap confirmation.
  */
 
 const RECEIPT_SCANNER_KEY_STORAGE = "gemini_api_key_byok";
@@ -100,9 +100,10 @@ function compressReceiptImageToBase64(file, maxDimension = 1600, quality = 0.82)
 }
 
 /**
- * Safely parses JSON returned by Gemini Vision, stripping markdown code fences if present.
+ * Safely parses JSON returned by Gemini Vision, stripping markdown code fences if present,
+ * and aggregates duplicate normalized item names by summing their unit counts.
  * @param {string} rawText - Model output text.
- * @returns {Array<{ nome: string, unidades: number, precoUnitario?: number }>} Normalized items.
+ * @returns {Array<{ nome: string, unidades: number, precoUnitario?: number }>} Normalized aggregated items.
  */
 function parseReceiptJsonItems(rawText) {
     const cleaned = String(rawText || "")
@@ -116,31 +117,41 @@ function parseReceiptJsonItems(rawText) {
     const parsed = JSON.parse(cleaned);
     const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
 
-    return list
-        .map((entry) => {
-            const rawName = (entry?.nome || entry?.name || "").toString().trim().toLowerCase();
-            if (!rawName) return null;
+    // Why: Aggregate repeated receipt lines in JS as a safety net even if the model outputs separate rows.
+    const aggregated = new Map();
 
-            const qtyNum = Number(entry?.unidades ?? entry?.quantity ?? 1);
-            const unidades = Number.isFinite(qtyNum) && qtyNum > 0 ? Math.max(1, Math.round(qtyNum)) : 1;
+    list.forEach((entry) => {
+        const rawName = (entry?.nome || entry?.name || "").toString().trim().toLowerCase();
+        if (!rawName) return;
 
-            const priceNum = Number(entry?.precoUnitario ?? entry?.unitPrice);
+        const qtyNum = Number(entry?.unidades ?? entry?.quantity ?? 1);
+        const unidades = Number.isFinite(qtyNum) && qtyNum > 0 ? Math.max(1, Math.round(qtyNum)) : 1;
+
+        const priceNum = Number(entry?.precoUnitario ?? entry?.unitPrice);
+        const hasValidPrice = Number.isFinite(priceNum) && priceNum >= 0;
+
+        if (aggregated.has(rawName)) {
+            const existing = aggregated.get(rawName);
+            existing.unidades += unidades;
+            if (hasValidPrice) existing.precoUnitario = priceNum;
+        } else {
             const item = { nome: rawName, unidades };
-            if (Number.isFinite(priceNum) && priceNum >= 0) {
-                item.precoUnitario = priceNum;
-            }
-            return item;
-        })
-        .filter(Boolean);
+            if (hasValidPrice) item.precoUnitario = priceNum;
+            aggregated.set(rawName, item);
+        }
+    });
+
+    return Array.from(aggregated.values());
 }
 
 /**
- * Scans a receipt image using Gemini Vision and returns normalized grocery items in PT-BR.
+ * Scans a receipt image using Gemini Vision and returns normalized, aggregated grocery items.
  * @param {File} file - Receipt photo file.
  * @param {string} [overrideApiKey] - Optional API key overriding localStorage.
+ * @param {Array<string>} [cartItemNames=[]] - Active cart item names to help map abbreviations cleanly.
  * @returns {Promise<Array<{ nome: string, unidades: number, precoUnitario?: number }>>} Extracted items.
  */
-async function scanReceiptWithGemini(file, overrideApiKey) {
+async function scanReceiptWithGemini(file, overrideApiKey, cartItemNames = []) {
     const apiKey = (overrideApiKey || getStoredGeminiApiKey()).trim();
     if (!apiKey) {
         throw new Error("Configure sua chave da API do Gemini (BYOK) antes de escanear.");
@@ -148,14 +159,24 @@ async function scanReceiptWithGemini(file, overrideApiKey) {
 
     const { mimeType, base64Data } = await compressReceiptImageToBase64(file);
 
+    const normalizedCart = Array.isArray(cartItemNames)
+        ? cartItemNames.map((n) => String(n || "").trim().toLowerCase()).filter(Boolean)
+        : [];
+
+    const cartHint = normalizedCart.length > 0
+        ? `CURRENT SHOPPING CART ITEMS: [${normalizedCart.join(", ")}]. Whenever a receipt line matches one of these cart items (even if abbreviated or a specific variety like 'HOMO MILK' -> 'leite' or 'MARBLE CHEDD' -> 'queijo'), you MUST use the EXACT lowercase name from the cart list.`
+        : "";
+
     const prompt = [
         "Analyze this grocery store receipt photo and extract ONLY the purchased food/household items.",
-        "Ignore subtotals, taxes (HST/GST), loyalty points, discounts, payment lines, and store headers.",
-        "Translate abbreviated English or Portuguese product names into clean, simple lowercase Brazilian Portuguese grocery names (e.g., 'NATREL MILK 2% 4L' -> 'leite', 'BANANAS ORG' -> 'banana', 'CHICKEN BREAST' -> 'peito de frango').",
-        "Detect purchased unit quantities accurately (e.g., '2x', '3@', 'QTY 2'). Default to 1 if unspecified.",
+        "Ignore subtotals, taxes (HST/GST), loyalty points, discounts/negative lines, payment lines, BOB Count lines, and store headers.",
+        "CRITICAL: If the exact same product appears on multiple separate lines (e.g., '457 HOMO MILK' listed twice), COMBINE them into ONE single entry and SUM the total unit quantity (e.g., unidades: 2).",
+        "Also detect explicit unit multipliers (e.g., '2x', '3@', 'QTY 2'). Default to 1 if single line without multiplier.",
+        cartHint,
+        "For items NOT in the cart list, translate abbreviated English or Portuguese names into clean, simple lowercase Brazilian Portuguese grocery names.",
         "Respond strictly with a JSON array matching this schema (no markdown, no explanation):",
-        '[{"nome": "leite", "unidades": 2, "precoUnitario": 5.49}]'
-    ].join(" ");
+        '[{"nome": "leite", "unidades": 2, "precoUnitario": 7.09}]'
+    ].filter(Boolean).join(" ");
 
     const response = await fetch(`${RECEIPT_GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
