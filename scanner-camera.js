@@ -150,3 +150,57 @@ async function scanReceiptWithGemini(file, overrideApiKey) {
 
     const prompt = [
         "Analyze this grocery store receipt photo and extract ONLY the purchased food/household items.",
+        "Ignore subtotals, taxes (HST/GST), loyalty points, discounts, payment lines, and store headers.",
+        "Translate abbreviated English or Portuguese product names into clean, simple lowercase Brazilian Portuguese grocery names (e.g., 'NATREL MILK 2% 4L' -> 'leite', 'BANANAS ORG' -> 'banana', 'CHICKEN BREAST' -> 'peito de frango').",
+        "Detect purchased unit quantities accurately (e.g., '2x', '3@', 'QTY 2'). Default to 1 if unspecified.",
+        "Respond strictly with a JSON array matching this schema (no markdown, no explanation):",
+        '[{"nome": "leite", "unidades": 2, "precoUnitario": 5.49}]'
+    ].join(" ");
+
+    const response = await fetch(`${RECEIPT_GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            contents: [
+                {
+                    parts: [
+                        { text: prompt },
+                        {
+                            inline_data: {
+                                mime_type: mimeType,
+                                data: base64Data
+                            }
+                        }
+                    ]
+                }
+            ],
+            generationConfig: {
+                temperature: 0.1,
+                responseMimeType: "application/json"
+            }
+        })
+    });
+
+    if (!response.ok) {
+        let detail = "";
+        try {
+            const errJson = await response.json();
+            detail = errJson?.error?.message || "";
+        } catch (_err) {
+            detail = "";
+        }
+        throw new Error(detail || `Erro na API Gemini (${response.status}). Verifique sua chave.`);
+    }
+
+    const data = await response.json();
+    const rawOutput = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    return parseReceiptJsonItems(rawOutput);
+}
+
+window.ReceiptScannerModule = {
+    RECEIPT_SCANNER_KEY_STORAGE,
+    getStoredGeminiApiKey,
+    saveGeminiApiKey,
+    compressReceiptImageToBase64,
+    scanReceiptWithGemini
+};
