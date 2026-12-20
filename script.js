@@ -5,7 +5,8 @@
  * flat Pantry management in "Unidades" (no location filter chips in MVP), hiding zero-stock
  * items from the main active list while exposing a collapsible "Zerados (X)" drawer for 1-tap
  * list re-addition, backstage minimum threshold configuration, batch unit confirmation when
- * finalizing cart items into household stock, BYOK receipt scanner integration inside checkout,
+ * finalizing cart items into household stock, BYOK receipt scanner integration inside checkout
+ * (passing cart item names for accurate aggregation and defaulting extras to 0),
  * and portable JSON backup/restore panel mounting.
  */
 
@@ -1090,7 +1091,7 @@ const ensureCheckoutModalDom = () => {
                     batch.delete(SHOPPING_LIST_COLLECTION.doc(cartItem.id));
                 }
 
-                // Also credit any extra items scanned from the receipt that were not in the cart
+                // Only credit extra scanned receipt items if the user explicitly raised their count > 0
                 if (list) {
                     const extraInputs = list.querySelectorAll('.checkout-extra-input');
                     for (const extraInput of extraInputs) {
@@ -1189,7 +1190,16 @@ const ensureCheckoutModalDom = () => {
             setScannerStatus('Lendo recibo com Gemini Vision...');
 
             try {
-                const scannedItems = await window.ReceiptScannerModule.scanReceiptWithGemini(file);
+                // Remove previously appended extras before re-scanning
+                list.querySelectorAll('.checkout-item-extra').forEach((el) => el.remove());
+
+                const cartItemNames = currentCartDocs.map((c) => normalizeStr(c.nome)).filter(Boolean);
+                const scannedItems = await window.ReceiptScannerModule.scanReceiptWithGemini(
+                    file,
+                    undefined,
+                    cartItemNames
+                );
+
                 if (!scannedItems.length) {
                     setScannerStatus('Nenhum item de mercado identificado na foto.', true);
                     return;
@@ -1200,7 +1210,7 @@ const ensureCheckoutModalDom = () => {
 
                 scannedItems.forEach((scanned) => {
                     const targetKey = stripAccents(scanned.nome);
-                    const existingInput = Array.from(list.querySelectorAll('.checkout-qty-input')).find((inp) => {
+                    const existingInput = Array.from(list.querySelectorAll('.checkout-qty-input[data-cart-id]')).find((inp) => {
                         const row = inp.closest('.checkout-item-row');
                         const rowName = row?.querySelector('.checkout-item-name')?.textContent || '';
                         return stripAccents(rowName) === targetKey;
@@ -1210,13 +1220,14 @@ const ensureCheckoutModalDom = () => {
                         existingInput.value = String(scanned.unidades);
                         matchedCount += 1;
                     } else {
+                        // Why: Default extras from the receipt to 0 so nothing enters the pantry without explicit opt-in.
                         const extraLi = document.createElement('li');
                         extraLi.className = 'checkout-item-row checkout-item-extra';
                         extraLi.innerHTML = `
                             <div class="checkout-item-meta">
                                 <span class="checkout-item-name">${capitalize(scanned.nome)}</span>
                                 <span class="checkout-item-unit">${DEFAULT_UNIT_LABEL}</span>
-                                <span class="badge-scanned-extra">📷 Do recibo</span>
+                                <span class="badge-scanned-extra">📷 Extra da nota (opcional)</span>
                             </div>
                             <div class="pantry-stepper">
                                 <button type="button" class="secondary-btn checkout-step-btn" data-delta="-1" aria-label="Diminuir unidades de ${capitalize(scanned.nome)}">−</button>
@@ -1226,7 +1237,7 @@ const ensureCheckoutModalDom = () => {
                                     data-extra-name="${normalizeStr(scanned.nome)}"
                                     min="0"
                                     step="1"
-                                    value="${scanned.unidades}"
+                                    value="0"
                                     inputmode="numeric"
                                     required
                                 >
@@ -1237,7 +1248,7 @@ const ensureCheckoutModalDom = () => {
                         extraLi.querySelectorAll('.checkout-step-btn').forEach((btn) => {
                             btn.addEventListener('click', () => {
                                 const delta = parseInt(btn.dataset.delta, 10) || 0;
-                                const cur = parseNonNegativeInt(qtyInp.value, 1);
+                                const cur = parseNonNegativeInt(qtyInp.value, 0);
                                 qtyInp.value = String(Math.max(0, cur + delta));
                             });
                         });
@@ -1246,7 +1257,9 @@ const ensureCheckoutModalDom = () => {
                     }
                 });
 
-                setScannerStatus(`Recibo lido: ${matchedCount} item(ns) do carrinho atualizado(s) e ${extraCount} extra(s).`);
+                setScannerStatus(
+                    `Recibo lido: ${matchedCount} item(ns) do carrinho conferido(s). ${extraCount} extra(s) em 0 (só entram se você somar).`
+                );
             } catch (err) {
                 console.error('[Receipt Scanner] Error:', err);
                 setScannerStatus(err.message || 'Falha ao ler recibo.', true);
