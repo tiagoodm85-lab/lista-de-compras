@@ -151,4 +151,117 @@
                             <button type="button" class="unit-pill active" data-unit="un">un</button>
                         </div>
                     </div>
-                    <small id="unit
+                    <small id="unitPreviewHint" class="unit-preview">Custo unitário: $0.00 / un</small>
+                </div>
+
+                <!-- 3. Market / Store -->
+                <div class="form-group">
+                    <label for="modalMarketSelect">Mercado</label>
+                    <select id="modalMarketSelect" required>
+                        <option value="">-- Selecione o mercado --</option>
+                    </select>
+                    <input
+                        type="text"
+                        id="modalNewMarketInput"
+                        class="hidden mt-8"
+                        placeholder="Digite o nome do novo mercado..."
+                    >
+                </div>
+
+                <!-- 4. Promotion Flags -->
+                <div class="form-group checkbox-group">
+                    <label class="toggle-label">
+                        <input type="checkbox" id="modalIsPromo"> 🏷️ Estava em promoção
+                    </label>
+                    <label class="toggle-label">
+                        <input type="checkbox" id="modalSoNaPromo"> 🎯 Comprar só na promo (próximas vezes)
+                    </label>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" id="cancelModalBtn" class="secondary-btn">Cancelar</button>
+                    <button type="submit" class="confirm-btn">Salvar no Carrinho</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Checkout Modal: Batch Unit Confirmation + BYOK Receipt Scanner -->
+    <div id="checkoutModal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>Finalizar Compra</h3>
+                <button type="button" id="closeCheckoutModalBtn" class="close-modal">✕</button>
+            </div>
+
+            <p class="checkout-helper">
+                Confirme quantas <strong>Unidades</strong> físicas entrarão na despensa ou use o scanner de recibo (BYOK — Bring Your Own Key, sua própria chave de API).
+            </p>
+
+            <!-- Optional BYOK Receipt Scanner Toolbar -->
+            <div class="scanner-toolbar">
+                <div class="scanner-actions-row">
+                    <button type="button" id="scanReceiptBtn" class="secondary-btn scanner-btn">📷 Escanear Recibo</button>
+                    <button type="button" id="toggleByokKeyBtn" class="secondary-btn scanner-gear-btn" aria-expanded="false" title="Configurar chave Gemini API (BYOK)">⚙️</button>
+                    <input type="file" id="receiptFileInput" accept="image/*" capture="environment" class="hidden">
+                </div>
+
+                <div id="byokKeyPanel" class="byok-key-panel hidden">
+                    <label for="byokApiKeyInput" class="byok-key-label">Chave API Gemini (salva só neste aparelho):</label>
+                    <div class="byok-key-row">
+                        <input type="password" id="byokApiKeyInput" class="byok-key-input" placeholder="AIza...">
+                        <button type="button" id="saveByokKeyBtn" class="suggestion-add-btn">Salvar</button>
+                    </div>
+                </div>
+
+                <small id="receiptScannerStatus" class="scanner-status hidden"></small>
+            </div>
+
+            <form id="checkoutForm">
+                <ul id="checkoutItemsList" class="checkout-items-list"></ul>
+
+                <div class="modal-actions">
+                    <button type="button" id="cancelCheckoutModalBtn" class="secondary-btn">Cancelar</button>
+                    <button type="submit" class="confirm-btn">Guardar na Despensa</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Product Name Edit & Merge Modal -->
+    <div id="editNameModal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>Corrigir Nome do Produto</h3>
+                <button type="button" id="closeEditModalBtn" class="close-modal">✕</button>
+            </div>
+
+            <form id="editNameForm">
+                <input type="hidden" id="editOldName">
+                <input type="hidden" id="editListDocId">
+
+                <div class="form-group">
+                    <label for="editNewNameInput">Novo Nome</label>
+                    <input type="text" id="editNewNameInput" required autocomplete="off">
+                    <small id="editMergeHint" class="merge-hint hidden"></small>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" id="cancelEditModalBtn" class="secondary-btn">Cancelar</button>
+                    <button type="submit" class="confirm-btn">Salvar Alteração</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Firebase SDK v8.10.0 (Compat) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+
+    <!-- App Modules (order matters: firebase.js initializes db before script.js) -->
+    <script src="firebase.js"></script>
+    <script src="backup-restore.js"></script>
+    <script src="scanner-camera.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
