@@ -2,8 +2,9 @@
  * @fileoverview BYOK (Bring Your Own Key) Receipt Scanner module for Compra & Despensa.
  * @architecture Compresses receipt photos client-side into base64 JPEG and queries the
  * Gemini Vision REST endpoint using a user-supplied API key stored solely in localStorage.
- * Aggregates duplicate receipt lines into summed unit counts and prioritizes matching
- * against active cart item names so checkout requires only a 1-tap confirmation.
+ * Aggregates duplicate receipt lines into summed unit counts and strictly matches only
+ * genuine equivalents against active cart item names (avoiding false matches like pasta
+ * sauce "CLASSICO4CHE" -> "queijo" or "CONDENS MILK" -> "leite").
  */
 
 const RECEIPT_SCANNER_KEY_STORAGE = "gemini_api_key_byok";
@@ -164,16 +165,20 @@ async function scanReceiptWithGemini(file, overrideApiKey, cartItemNames = []) {
         : [];
 
     const cartHint = normalizedCart.length > 0
-        ? `CURRENT SHOPPING CART ITEMS: [${normalizedCart.join(", ")}]. Whenever a receipt line matches one of these cart items (even if abbreviated or a specific variety like 'HOMO MILK' -> 'leite' or 'MARBLE CHEDD' -> 'queijo'), you MUST use the EXACT lowercase name from the cart list.`
+        ? [
+            `CURRENT SHOPPING CART ITEMS: [${normalizedCart.join(", ")}].`,
+            "STRICT MATCHING RULE: Map a receipt line to an EXACT lowercase cart name ONLY when it is truly the SAME core product (e.g., 'HOMO MILK' -> 'leite', 'MARBLE CHEDD' -> 'queijo').",
+            "DO NOT match flavored products, sauces, canned derivatives, or different categories to a basic cart item (e.g., 'CLASSICO4CHE' is 'molho de tomate' NOT 'queijo'; 'CONDENS MILK' is 'leite condensado' NOT 'leite'; 'CREAM CHEESE' is NOT 'queijo' unless the cart specifically has it)."
+        ].join(" ")
         : "";
 
     const prompt = [
         "Analyze this grocery store receipt photo and extract ONLY the purchased food/household items.",
         "Ignore subtotals, taxes (HST/GST), loyalty points, discounts/negative lines, payment lines, BOB Count lines, and store headers.",
-        "CRITICAL: If the exact same product appears on multiple separate lines (e.g., '457 HOMO MILK' listed twice), COMBINE them into ONE single entry and SUM the total unit quantity (e.g., unidades: 2).",
+        "CRITICAL: If the exact same product code/name appears on multiple separate lines (e.g., '457 HOMO MILK' listed twice), COMBINE them into ONE single entry and SUM the total unit quantity (e.g., unidades: 2).",
         "Also detect explicit unit multipliers (e.g., '2x', '3@', 'QTY 2'). Default to 1 if single line without multiplier.",
         cartHint,
-        "For items NOT in the cart list, translate abbreviated English or Portuguese names into clean, simple lowercase Brazilian Portuguese grocery names.",
+        "For items NOT in the cart list, translate abbreviated English or Portuguese names into distinct, accurate lowercase Brazilian Portuguese product names (keep distinct items separate, e.g., 'molho 4 queijos', 'leite condensado').",
         "Respond strictly with a JSON array matching this schema (no markdown, no explanation):",
         '[{"nome": "leite", "unidades": 2, "precoUnitario": 7.09}]'
     ].filter(Boolean).join(" ");
