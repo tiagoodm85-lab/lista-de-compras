@@ -1535,7 +1535,11 @@ const openBuyModal = async (itemId, normName) => {
     modalIsPromo.checked = Boolean(prod?.ultimaCompraEmPromo);
     modalSoNaPromo.checked = Boolean(prod?.soNaPromo);
 
-    const savedQty = prod?.ultimaMedidaQtd || 1;
+    // Why: Leave package measure empty for items without history so the user can tap and type directly.
+    const savedQty =
+        prod && typeof prod.ultimaMedidaQtd === 'number' && prod.ultimaMedidaQtd > 0
+            ? prod.ultimaMedidaQtd
+            : '';
     const savedUnit = prod?.ultimaMedidaUnidade || 'un';
     modalMeasureQty.value = savedQty;
     selectedUnit = savedUnit;
@@ -1573,12 +1577,18 @@ if (buyForm) {
         const itemId = modalItemId.value;
         const normName = modalItemName.value;
         const pricePaid = parseFloat(modalPriceInput.value);
-        const measureQty = parseFloat(modalMeasureQty.value) || 1;
+        const measureQty = parseFloat(modalMeasureQty.value);
         const isPromo = modalIsPromo.checked;
         const soNaPromo = modalSoNaPromo.checked;
 
         if (isNaN(pricePaid) || pricePaid <= 0) {
             alert('Informe um valor válido.');
+            return;
+        }
+
+        if (isNaN(measureQty) || measureQty <= 0) {
+            alert('Informe uma quantidade/peso válido.');
+            modalMeasureQty.focus();
             return;
         }
 
