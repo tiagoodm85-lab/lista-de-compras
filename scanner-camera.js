@@ -21,7 +21,7 @@
   const STORAGE_KEY_GEMINI = "pantry_byok_gemini_api_key";
   const MAX_IMAGE_WIDTH = 1280;
   const JPEG_QUALITY = 0.75;
-  const GEMINI_MODEL = "gemini-2.0-flash";
+  const GEMINI_MODEL = "gemini-3.5-flash-lite";
   const LOW_CONFIDENCE_THRESHOLD = 0.75;
 
   const VALID_STORAGE_LOCATIONS = ["geladeira", "despensa", "freezer", "fruteira"];
