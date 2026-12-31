@@ -263,5 +263,16 @@
     <script src="backup-restore.js"></script>
     <script src="scanner-camera.js"></script>
     <script src="script.js"></script>
+
+    <!-- Register Service Worker: versioned cache, bump CACHE_NAME in sw.js on every release -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch((err) => {
+                    console.warn('[SW] Registration failed:', err);
+                });
+            });
+        }
+    </script>
 </body>
 </html>
