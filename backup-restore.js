@@ -72,6 +72,145 @@ function safeNonNegativeInt(value, fallback = 0) {
     return Math.max(0, Math.trunc(parsed));
 }
 
+
+const BACKUP_COLLECTION_NAMES = ["estoque", "lista_atual", "produtos", "mercados"];
+const BACKUP_MAX_FILE_BYTES = 10 * 1024 * 1024;
+const BACKUP_MAX_TOTAL_ITEMS = 20000;
+
+/**
+ * Validates a backup payload structurally BEFORE any restore write/delete.
+ * Why: 'replace' clears collections first, so a malformed file (e.g.
+ * {"collections":{}}) must be rejected before anything is erased from the
+ * shared real-time data. Legacy files without appId/schemaVersion and, in
+ * merge mode, with a missing collection remain accepted.
+ * @param {Object} payload - Parsed backup JSON.
+ * @param {'merge' | 'replace'} [mode='merge'] - Restoration mode.
+ * @returns {true} True when valid; throws Error otherwise.
+ */
+function validateBackupPayload(payload, mode = "merge") {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("Formato de backup JSON inválido ou incompleto.");
+    }
+    if (payload.appId !== undefined && payload.appId !== BACKUP_APP_ID) {
+        throw new Error("Este arquivo é um backup de outro aplicativo.");
+    }
+    if (payload.schemaVersion !== undefined && !/^1\./.test(String(payload.schemaVersion))) {
+        throw new Error(`Versão de backup não suportada: ${payload.schemaVersion}.`);
+    }
+    const cols = payload.collections;
+    if (!cols || typeof cols !== "object" || Array.isArray(cols)) {
+        throw new Error("Formato de backup JSON inválido ou incompleto.");
+    }
+    const present = BACKUP_COLLECTION_NAMES.filter((name) =>
+        Object.prototype.hasOwnProperty.call(cols, name));
+    if (present.length === 0) {
+        throw new Error("Backup sem nenhuma coleção conhecida (estoque, lista_atual, produtos, mercados).");
+    }
+    if (mode === "replace" && present.length < BACKUP_COLLECTION_NAMES.length) {
+        throw new Error("Modo 'Substituir' exige as 4 coleções no backup; arquivo incompleto, nada foi apagado.");
+    }
+    let total = 0;
+    for (const colName of present) {
+        const items = cols[colName];
+        if (!Array.isArray(items)) {
+            throw new Error(`Coleção "${colName}" do backup não é uma lista. Nada foi alterado.`);
+        }
+        total += items.length;
+        if (total > BACKUP_MAX_TOTAL_ITEMS) {
+            throw new Error("Backup grande demais para restaurar com segurança.");
+        }
+        for (const item of items) {
+            if (!item || typeof item !== "object" || Array.isArray(item)) {
+                throw new Error(`Item inválido na coleção "${colName}" do backup. Nada foi alterado.`);
+            }
+            // Why: in replace mode a nameless entry would be silently dropped
+            // after the wipe; refuse the whole file instead.
+            if (mode === "replace" && !normalizeBackupItemName(item.nome)) {
+                throw new Error(`Item sem nome na coleção "${colName}" do backup. Nada foi apagado.`);
+            }
+        }
+    }
+    return true;
+}
+
+/**
+ * Converts Timestamp-like / ISO / epoch values to epoch milliseconds.
+ * @param {*} value - Candidate date value.
+ * @returns {number|null} Milliseconds or null when unknown.
+ */
+function backupTimestampMs(value) {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "object" && typeof value.toDate === "function") {
+        const ms = value.toDate().getTime();
+        return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof value === "object" && typeof value.getTime === "function") {
+        const ms = value.getTime();
+        return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof value === "number" || typeof value === "string") {
+        const ms = new Date(value).getTime();
+        return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof value === "object" && Number.isFinite(value.seconds)) {
+        return value.seconds * 1000;
+    }
+    return null;
+}
+
+/**
+ * Merges a backup catalog product into the current one without regressing:
+ * an older/equal backup never overwrites the last-purchase state, and best
+ * prices keep the lowest finite unit cost (null/Infinity from JSON export
+ * never erases a known best price).
+ * @param {Object} existing - Current produtos doc data.
+ * @param {Object} incoming - Backup produtos entry (without id).
+ * @returns {Object} Merged product data.
+ */
+function mergeProdutoBackup(existing, incoming) {
+    const merged = { ...existing, ...incoming };
+    delete merged.id;
+
+    const existingMs = backupTimestampMs(existing.dataUltimaCompra);
+    const incomingMs = backupTimestampMs(incoming.dataUltimaCompra);
+    const incomingIsNewer = incomingMs !== null && (existingMs === null || incomingMs > existingMs);
+    if (!incomingIsNewer) {
+        const lastPurchaseKeys = [
+            "ultimoPreco", "ultimoPrecoUnitario", "ultimoMercado", "ultimaCompraEmPromo",
+            "dataUltimaCompra", "ultimaMedidaQtd", "ultimaMedidaUnidade", "baseLabel", "soNaPromo"
+        ];
+        lastPurchaseKeys.forEach((key) => {
+            if (existing[key] !== undefined) merged[key] = existing[key];
+        });
+    }
+
+    const bestTrios = [
+        ["melhorUnitPromo", "melhorPrecoPromo", "melhorMercadoPromo"],
+        ["melhorUnitNormal", "melhorPrecoNormal", "melhorMercadoNormal"]
+    ];
+    bestTrios.forEach(([unitKey, priceKey, marketKey]) => {
+        // Why: typeof check first — Number(null) === 0 would fake a best price.
+        const existingUnit = existing[unitKey];
+        const incomingUnit = incoming[unitKey];
+        const existingOk = typeof existingUnit === "number" && Number.isFinite(existingUnit);
+        const incomingOk = typeof incomingUnit === "number" && Number.isFinite(incomingUnit);
+        if (existingOk && (!incomingOk || existingUnit <= incomingUnit)) {
+            merged[unitKey] = existing[unitKey];
+            if (existing[priceKey] !== undefined) merged[priceKey] = existing[priceKey];
+            if (existing[marketKey] !== undefined) merged[marketKey] = existing[marketKey];
+        } else if (!incomingOk && existing[unitKey] !== undefined) {
+            merged[unitKey] = existing[unitKey];
+            if (existing[priceKey] !== undefined) merged[priceKey] = existing[priceKey];
+            if (existing[marketKey] !== undefined) merged[marketKey] = existing[marketKey];
+        }
+    });
+
+    Object.keys(merged).forEach((key) => {
+        if (merged[key] === undefined) delete merged[key];
+    });
+    return merged;
+}
+
 /**
  * Reads all collections from Firestore and builds a portable JSON backup payload.
  * @param {Object} firestoreDb - Initialized Firestore v8 client instance.
@@ -140,18 +279,23 @@ function parseAndValidateBackupFile(file) {
             reject(new Error("Nenhum arquivo selecionado."));
             return;
         }
+        if (typeof file.size === "number" && file.size > BACKUP_MAX_FILE_BYTES) {
+            reject(new Error("Arquivo de backup grande demais (máx. 10 MB)."));
+            return;
+        }
 
         const reader = new FileReader();
         reader.onload = () => {
             try {
                 const parsed = JSON.parse(String(reader.result || "{}"));
-                if (!parsed || typeof parsed !== "object" || !parsed.collections || typeof parsed.collections !== "object") {
-                    reject(new Error("Formato de backup JSON inválido ou incompleto."));
-                    return;
-                }
+                // Why: full structural validation here; replace-mode strictness
+                // is re-checked in restorePortableBackupPayload before any delete.
+                validateBackupPayload(parsed, "merge");
                 resolve(parsed);
-            } catch (_err) {
-                reject(new Error("Não foi possível ler o arquivo JSON. Verifique se o conteúdo é válido."));
+            } catch (err) {
+                reject(err instanceof SyntaxError
+                    ? new Error("Não foi possível ler o arquivo JSON. Verifique se o conteúdo é válido.")
+                    : err);
             }
         };
         reader.onerror = () => {
@@ -175,6 +319,9 @@ async function restorePortableBackupPayload(firestoreDb, payload, mode = "merge"
     }
 
     const restoreMode = mode === "replace" ? "replace" : "merge";
+    // Why: validate the WHOLE payload before any delete/write, so a malformed
+    // file can never wipe the shared collections and then fail.
+    validateBackupPayload(payload, restoreMode);
     const cols = payload.collections || {};
     const estoqueItems = Array.isArray(cols.estoque) ? cols.estoque : [];
     const listaItems = Array.isArray(cols.lista_atual) ? cols.lista_atual : [];
@@ -223,8 +370,9 @@ async function restorePortableBackupPayload(firestoreDb, payload, mode = "merge"
             await firestoreDb.collection("estoque").doc(currentMatch.id).update({
                 quantidadeAtual: mergedQty,
                 quantidadeMinima: mergedMin,
-                local,
-                tipoContagem,
+                // Why: merge must not regress current location/counting type.
+                local: currentMatch.local || local,
+                tipoContagem: currentMatch.tipoContagem || tipoContagem,
                 atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
             });
         } else {
@@ -289,11 +437,16 @@ async function restorePortableBackupPayload(firestoreDb, payload, mode = "merge"
         const cleanProd = { ...prod };
         delete cleanProd.id;
         cleanProd.nome = normName;
+        // Why: exported timestamps are ISO strings; store back as Date so
+        // Firestore keeps a Timestamp (formatDateShort expects toDate()).
+        if (typeof cleanProd.dataUltimaCompra === "string") {
+            const parsedDate = new Date(cleanProd.dataUltimaCompra);
+            if (Number.isFinite(parsedDate.getTime())) cleanProd.dataUltimaCompra = parsedDate;
+        }
 
         const existingProd = existingProdByNorm.get(normName);
         if (restoreMode === "merge" && existingProd) {
-            const merged = { ...existingProd, ...cleanProd };
-            delete merged.id;
+            const merged = mergeProdutoBackup(existingProd, cleanProd);
             await firestoreDb.collection("produtos").doc(existingProd.id).update(merged);
         } else {
             const ref = await firestoreDb.collection("produtos").add(cleanProd);
@@ -413,16 +566,19 @@ function mountBackupRestorePanel({ container, firestoreDb, onAfterRestore }) {
             if (!file) return;
 
             const selectedMode = modeSelect ? modeSelect.value : "merge";
-            if (selectedMode === "replace") {
-                const confirmed = confirm(
-                    "Modo 'Substituir tudo' apagará os registros atuais antes de aplicar o backup. Deseja continuar?"
-                );
-                if (!confirmed) return;
-            }
 
             importBtn.disabled = true;
             try {
+                // Why: parse and validate first; only ask to confirm the wipe
+                // once the file is known to be a complete, valid backup.
                 const payload = await parseAndValidateBackupFile(file);
+                validateBackupPayload(payload, selectedMode);
+                if (selectedMode === "replace") {
+                    const confirmed = confirm(
+                        "Modo 'Substituir tudo' apagará os registros atuais antes de aplicar o backup. Deseja continuar?"
+                    );
+                    if (!confirmed) return;
+                }
                 const result = await restorePortableBackupPayload(firestoreDb, payload, selectedMode);
                 const c = result.restoredCounts;
                 showStatus(
@@ -451,6 +607,8 @@ window.BackupRestoreModule = {
     buildPortableBackupPayload,
     downloadBackupJsonFile,
     parseAndValidateBackupFile,
+    validateBackupPayload,
+    mergeProdutoBackup,
     restorePortableBackupPayload,
     mountBackupRestorePanel
 };

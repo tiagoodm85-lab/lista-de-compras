@@ -191,9 +191,17 @@ async function scanReceiptWithGemini(file, overrideApiKey, cartItemNames = []) {
         '[{"nome": "leite", "upc": "064420000200", "unidades": 2, "precoUnitario": 7.09}]'
     ].filter(Boolean).join(" ");
 
-    const response = await fetch(`${RECEIPT_GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+    // Why: send the BYOK key in the x-goog-api-key header instead of the URL
+    // query string (URLs leak into logs/history), and bound the wait with a
+    // timeout so a hung request does not leave the scanner spinning forever.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
+    let response;
+    try {
+        response = await fetch(RECEIPT_GEMINI_ENDPOINT, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({
             contents: [
                 {
@@ -213,7 +221,15 @@ async function scanReceiptWithGemini(file, overrideApiKey, cartItemNames = []) {
                 responseMimeType: "application/json"
             }
         })
-    });
+        });
+    } catch (err) {
+        if (err && err.name === "AbortError") {
+            throw new Error("Tempo esgotado ao ler o recibo (60s). Tente novamente.");
+        }
+        throw err;
+    } finally {
+        clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
         let detail = "";

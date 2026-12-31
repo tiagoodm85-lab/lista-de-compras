@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Compra &amp; Despensa</title>
     <!-- Inline SVG data URI prevents /favicon.ico 404 requests across GitHub Pages and Netlify subpaths -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='36'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E">
@@ -24,9 +24,10 @@
                         type="text"
                         id="itemNameInput"
                         placeholder="Buscar preço ou adicionar item (ex: leite, café)..."
+                        aria-label="Buscar preço ou adicionar item"
                         autocomplete="off"
                     >
-                    <button type="button" id="clearSearchBtn" class="clear-btn hidden" title="Limpar busca">✕</button>
+                    <button type="button" id="clearSearchBtn" class="clear-btn hidden" title="Limpar busca" aria-label="Limpar busca">✕</button>
                 </div>
 
                 <!-- Autocomplete Suggestions Dropdown -->
@@ -109,7 +110,7 @@
         <div class="modal-card">
             <div class="modal-header">
                 <h3 id="modalProductTitle">Registrar Compra</h3>
-                <button type="button" id="closeModalBtn" class="close-modal">✕</button>
+                <button type="button" id="closeModalBtn" class="close-modal" aria-label="Fechar registro de compra">✕</button>
             </div>
 
             <form id="buyForm">
@@ -191,7 +192,7 @@
         <div class="modal-card">
             <div class="modal-header">
                 <h3>Finalizar Compra</h3>
-                <button type="button" id="closeCheckoutModalBtn" class="close-modal">✕</button>
+                <button type="button" id="closeCheckoutModalBtn" class="close-modal" aria-label="Fechar finalizar compra">✕</button>
             </div>
 
             <p class="checkout-helper">
@@ -202,7 +203,7 @@
             <div class="scanner-toolbar">
                 <div class="scanner-actions-row">
                     <button type="button" id="scanReceiptBtn" class="secondary-btn scanner-btn">📷 Escanear Recibo</button>
-                    <button type="button" id="toggleByokKeyBtn" class="secondary-btn scanner-gear-btn" aria-expanded="false" title="Configurar chave Gemini API (BYOK)">⚙️</button>
+                    <button type="button" id="toggleByokKeyBtn" class="secondary-btn scanner-gear-btn" aria-expanded="false" title="Configurar chave Gemini API (BYOK)" aria-label="Configurar chave Gemini API (BYOK)">⚙️</button>
                     <input type="file" id="receiptFileInput" accept="image/*" capture="environment" class="hidden">
                 </div>
 
@@ -214,7 +215,7 @@
                     </div>
                 </div>
 
-                <small id="receiptScannerStatus" class="scanner-status hidden"></small>
+                <small id="receiptScannerStatus" class="scanner-status hidden" role="status" aria-live="polite"></small>
             </div>
 
             <form id="checkoutForm">
@@ -233,7 +234,7 @@
         <div class="modal-card">
             <div class="modal-header">
                 <h3>Corrigir Nome do Produto</h3>
-                <button type="button" id="closeEditModalBtn" class="close-modal">✕</button>
+                <button type="button" id="closeEditModalBtn" class="close-modal" aria-label="Fechar corrigir nome">✕</button>
             </div>
 
             <form id="editNameForm">
