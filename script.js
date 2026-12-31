@@ -36,6 +36,10 @@ let currentInventoryDocs = [];
 let selectedUnit = 'un';
 let activeTab = 'lista';
 let isZeroStockDrawerExpanded = false;
+// Why: UI locks against double-tap submits (checkout/compra). Local state only;
+// Firestore calls and collections are unchanged.
+let isCheckoutSubmitting = false;
+let isBuySubmitting = false;
 
 // =================================================================
 // DOM ELEMENT REFERENCES
@@ -315,9 +319,13 @@ const createPantryItemDirect = async (payload) => {
 
     const existing = findInventoryDocByName(normName);
     const qtyToAdd = parseNonNegativeInt(payload.quantidadeAtual, 1);
-    const minQty = parseNonNegativeInt(payload.quantidadeMinima, 0);
-    const location = (payload.local || DEFAULT_PANTRY_LOCATION).toString().trim().toLowerCase() || DEFAULT_PANTRY_LOCATION;
-    const unitType = (payload.tipoContagem || DEFAULT_UNIT_LABEL).trim() || DEFAULT_UNIT_LABEL;
+    // Why: unspecified minimum/location/unit must preserve the existing entry
+    // (quick-add used to zero a configured minimum); defaults apply only to new items.
+    const minQty = payload.quantidadeMinima === undefined
+        ? parseNonNegativeInt(existing?.quantidadeMinima, 0)
+        : parseNonNegativeInt(payload.quantidadeMinima, 0);
+    const location = (payload.local || existing?.local || DEFAULT_PANTRY_LOCATION).toString().trim().toLowerCase() || DEFAULT_PANTRY_LOCATION;
+    const unitType = (payload.tipoContagem || existing?.tipoContagem || DEFAULT_UNIT_LABEL).toString().trim() || DEFAULT_UNIT_LABEL;
 
     try {
         // Why: Merge quantities into an existing pantry entry instead of creating duplicate stock docs.
@@ -601,6 +609,7 @@ const renderPantryInventory = () => {
                 id="pantryNewItemName"
                 class="pantry-inline-input"
                 placeholder="Novo item na despensa (ex: leite, arroz)..."
+                aria-label="Nome do novo item na despensa"
                 autocomplete="off"
             >
             <input
@@ -626,12 +635,11 @@ const renderPantryInventory = () => {
             quickNameInput.focus();
             return;
         }
+        // Why: omit quantidadeMinima/local/tipoContagem so re-adding an existing
+        // item never zeroes its configured minimum (see createPantryItemDirect).
         await createPantryItemDirect({
             nome: rawName,
-            quantidadeAtual: quickQtyInput.value,
-            quantidadeMinima: 0,
-            local: DEFAULT_PANTRY_LOCATION,
-            tipoContagem: DEFAULT_UNIT_LABEL
+            quantidadeAtual: quickQtyInput.value
         });
         quickNameInput.value = '';
         quickQtyInput.value = '1';
@@ -789,7 +797,7 @@ const handleSearchInput = () => {
                     </div>
                     <div class="suggestion-actions">
                         <button type="button" class="suggestion-dismiss-btn" title="Ocultar sugestão">Dispensar</button>
-                        <button type="button" class="suggestion-edit-btn" title="Corrigir nome no catálogo">✏️</button>
+                        <button type="button" class="suggestion-edit-btn" title="Corrigir nome no catálogo" aria-label="Corrigir nome de ${escapeHtml(capitalize(prod.nome))} no catálogo">✏️</button>
                         <button type="button" class="suggestion-add-btn" ${alreadyInList ? 'disabled' : ''}>
                             ${alreadyInList ? 'Na lista' : '+ Lista'}
                         </button>
@@ -961,8 +969,8 @@ const renderShoppingAndCart = () => {
                     ${isPromoOnly ? '<span class="badge-promo-only">🎯 Só na promo</span>' : ''}
                 </div>
                 <div class="item-row-actions">
-                    <button type="button" class="edit-item-btn" title="Corrigir nome">✏️</button>
-                    <button type="button" class="delete-item-btn" title="Remover da lista">✕</button>
+                    <button type="button" class="edit-item-btn" title="Corrigir nome" aria-label="Corrigir nome de ${escapeHtml(capitalize(item.nome))}">✏️</button>
+                    <button type="button" class="delete-item-btn" title="Remover da lista" aria-label="Remover ${escapeHtml(capitalize(item.nome))} da lista">✕</button>
                 </div>
             </div>
             <div class="price-hint">${buildPriceSummaryHTML(prod)}</div>
@@ -1053,10 +1061,16 @@ const ensureCheckoutModalDom = () => {
         form.dataset.bound = 'true';
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
+            // Why: double-tap guard — a second submit while the batch is in
+            // flight could create duplicate estoque docs for new items.
+            if (isCheckoutSubmitting) return;
             if (currentCartDocs.length === 0) {
                 closeFn();
                 return;
             }
+            isCheckoutSubmitting = true;
+            const checkoutSubmitBtn = form.querySelector('button[type="submit"]');
+            if (checkoutSubmitBtn) checkoutSubmitBtn.disabled = true;
 
             const qtyByCartId = new Map();
             if (list) {
@@ -1138,6 +1152,9 @@ const ensureCheckoutModalDom = () => {
             } catch (error) {
                 console.error('Erro ao efetivar compra e atualizar despensa:', error);
                 alert('Erro ao guardar itens na despensa.');
+            } finally {
+                isCheckoutSubmitting = false;
+                if (checkoutSubmitBtn) checkoutSubmitBtn.disabled = false;
             }
         });
     }
@@ -1247,6 +1264,7 @@ const ensureCheckoutModalDom = () => {
                                     type="number"
                                     class="checkout-qty-input checkout-extra-input"
                                     data-extra-name="${escapeHtml(normalizeStr(scanned.nome))}"
+                                    aria-label="Unidades extras de ${escapeHtml(capitalize(scanned.nome))} para a despensa"
                                     min="0"
                                     step="1"
                                     value="0"
@@ -1315,6 +1333,7 @@ const openCheckoutModal = () => {
                     type="number"
                     class="checkout-qty-input"
                     data-cart-id="${escapeHtml(cartItem.id)}"
+                    aria-label="Unidades de ${escapeHtml(capitalize(normName))} para a despensa"
                     min="0"
                     step="1"
                     value="${defaultUnits}"
@@ -1585,6 +1604,16 @@ if (cancelModalBtn) cancelModalBtn.addEventListener('click', closeBuyModal);
 if (buyForm) {
     buyForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        // Why: double-tap guard — a second submit could duplicate a new
+        // produto/mercado doc. Released on every exit path below.
+        if (isBuySubmitting) return;
+        isBuySubmitting = true;
+        const buySubmitBtn = buyForm.querySelector('button[type="submit"]');
+        if (buySubmitBtn) buySubmitBtn.disabled = true;
+        const releaseBuyLock = () => {
+            isBuySubmitting = false;
+            if (buySubmitBtn) buySubmitBtn.disabled = false;
+        };
 
         const itemId = modalItemId.value;
         const normName = modalItemName.value;
@@ -1595,12 +1624,14 @@ if (buyForm) {
 
         if (isNaN(pricePaid) || pricePaid <= 0) {
             alert('Informe um valor válido.');
+            releaseBuyLock();
             return;
         }
 
         if (isNaN(measureQty) || measureQty <= 0) {
             alert('Informe uma quantidade/peso válido.');
             modalMeasureQty.focus();
+            releaseBuyLock();
             return;
         }
 
@@ -1609,12 +1640,20 @@ if (buyForm) {
             marketName = modalNewMarketInput.value.trim();
             if (!marketName) {
                 alert('Digite o nome do novo mercado.');
+                releaseBuyLock();
                 return;
             }
-            await MARKETS_COLLECTION.add({
-                nome: marketName,
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
+            try {
+                await MARKETS_COLLECTION.add({
+                    nome: marketName,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+            } catch (error) {
+                console.error('Erro ao cadastrar mercado:', error);
+                alert('Erro ao salvar compra.');
+                releaseBuyLock();
+                return;
+            }
         }
 
         const { unitPrice, baseLabel } = calculateNormalizedUnit(pricePaid, measureQty, selectedUnit);
@@ -1685,6 +1724,8 @@ if (buyForm) {
         } catch (error) {
             console.error('Erro ao registrar compra:', error);
             alert('Erro ao salvar compra.');
+        } finally {
+            releaseBuyLock();
         }
     });
 }

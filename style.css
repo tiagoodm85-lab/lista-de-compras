@@ -32,6 +32,16 @@ body {
     margin-top: 8px;
 }
 
+/* Visible keyboard focus (WCAG): never rely on color change alone. */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+}
+
 .container {
     max-width: 600px;
     margin: 0 auto;
