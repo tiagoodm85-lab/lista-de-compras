@@ -247,10 +247,65 @@ async function scanReceiptWithGemini(file, overrideApiKey, cartItemNames = []) {
     return parseReceiptJsonItems(rawOutput);
 }
 
+
+/** Accent-insensitive key for matching receipt rows to estoque/produtos. */
+function receiptNameKey(raw) {
+    return String(raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Pure import plan: reviewed rows -> shared-pantry operations.
+ * Removed/invalid rows skipped; duplicates aggregate; existing estoque
+ * (accent-insensitive) gets stock summed, missing items are created.
+ */
+function buildReceiptImportPlan(reviewItems, inventoryItems) {
+    const byKey = new Map();
+    (Array.isArray(inventoryItems) ? inventoryItems : []).forEach((doc) => {
+        const key = receiptNameKey(doc && doc.nome);
+        if (key && !byKey.has(key)) byKey.set(key, doc);
+    });
+    const grouped = new Map();
+    (Array.isArray(reviewItems) ? reviewItems : []).forEach((row) => {
+        if (!row || row.removido || row.removed) return;
+        const nome = String(row.nome || "").trim().toLowerCase();
+        const key = receiptNameKey(nome);
+        const qty = Math.round(Number(row.unidades ?? row.quantidadeComprada ?? row.quantidade));
+        if (!key || !Number.isFinite(qty) || qty <= 0) return;
+        const price = Number(row.precoUnitario ?? row.preco);
+        const prev = grouped.get(key);
+        if (prev) {
+            prev.quantidade += qty;
+            if (Number.isFinite(price) && price > 0) prev.precoUnitario = price;
+        } else {
+            grouped.set(key, { nome, nomeNormalizado: key, quantidade: qty,
+                precoUnitario: Number.isFinite(price) && price > 0 ? price : null });
+        }
+    });
+    return Array.from(grouped.values()).map((row) => {
+        const existing = byKey.get(row.nomeNormalizado) || null;
+        const currentQty = existing ? Math.max(0, Math.trunc(Number(existing.quantidadeAtual) || 0)) : 0;
+        return { ...row, existingId: existing ? existing.id || null : null,
+            isNew: !existing, currentQty, nextQty: currentQty + row.quantidade };
+    });
+}
+
+/** Stable fingerprint to warn/block importing the same receipt twice. */
+function receiptFingerprint(items, mercado) {
+    const rows = (Array.isArray(items) ? items : [])
+        .map((i) => [receiptNameKey(i.nome), Math.round(Number(i.unidades) || 1),
+            Number(i.precoUnitario) > 0 ? Number(i.precoUnitario).toFixed(2) : ""].join(":"))
+        .sort().join("|");
+    return receiptNameKey(mercado) + "#" + rows;
+}
+
 window.ReceiptScannerModule = {
     RECEIPT_SCANNER_KEY_STORAGE,
     getStoredGeminiApiKey,
     saveGeminiApiKey,
     compressReceiptImageToBase64,
-    scanReceiptWithGemini
+    scanReceiptWithGemini,
+    parseReceiptJsonItems,
+    buildReceiptImportPlan,
+    receiptFingerprint
 };
