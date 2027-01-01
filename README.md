@@ -40,3 +40,16 @@ Os dados reais do casal vivem no Firestore ligado em `firebase.js`
 - `style.css`, `sw.js` — estilos e service worker versionado
 
 Interface somente em português brasileiro (app do casal, sem i18n por desenho).
+
+## Scanner de recibo
+
+Confere e manda pra despensa compartilhada: lê o recibo, mostra conferência
+editável (nome/qtd./preço, remover item, mercado) e, ao confirmar, soma o
+estoque, cria o que faltar, registra preço/mercado no catálogo e tira os
+itens comprados da lista — com trava contra duplo toque e aviso de recibo
+já importado. Escritas normais do app nas coleções existentes; a leitura
+em tempo real do Firestore não muda.
+
+## Copyright
+
+© 2026 Tiago Oliveira de Moraes — todos os direitos reservados. Código fechado, sem licença de uso: nenhum direito de uso, cópia, modificação ou distribuição é concedido.

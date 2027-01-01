@@ -77,6 +77,16 @@ const BACKUP_COLLECTION_NAMES = ["estoque", "lista_atual", "produtos", "mercados
 const BACKUP_MAX_FILE_BYTES = 10 * 1024 * 1024;
 const BACKUP_MAX_TOTAL_ITEMS = 20000;
 
+const DELETE_BATCH_SIZE = 450;
+
+/** Splits an array into chunks of at most `size` (batch-write slicing). */
+function chunkArray(items, size) {
+    const out = [];
+    const step = Math.max(1, Math.trunc(Number(size) || DELETE_BATCH_SIZE));
+    for (let i = 0; i < items.length; i += step) out.push(items.slice(i, i + step));
+    return out;
+}
+
 /**
  * Validates a backup payload structurally BEFORE any restore write/delete.
  * Why: 'replace' clears collections first, so a malformed file (e.g.
@@ -339,9 +349,15 @@ async function restorePortableBackupPayload(firestoreDb, payload, mode = "merge"
         const targets = ["estoque", "lista_atual", "produtos", "mercados"];
         for (const colName of targets) {
             const snap = await firestoreDb.collection(colName).get();
-            const batch = firestoreDb.batch();
-            snap.forEach((doc) => batch.delete(doc.ref));
-            await batch.commit();
+            const refs = [];
+            snap.forEach((doc) => refs.push(doc.ref));
+            // Firestore batches cap at 500 writes: slice deletes into
+            // ~450-doc batches so a big shared collection cannot blow up.
+            for (const chunk of chunkArray(refs, DELETE_BATCH_SIZE)) {
+                const batch = firestoreDb.batch();
+                chunk.forEach((ref) => batch.delete(ref));
+                await batch.commit();
+            }
         }
     }
 
@@ -609,6 +625,8 @@ window.BackupRestoreModule = {
     parseAndValidateBackupFile,
     validateBackupPayload,
     mergeProdutoBackup,
+    chunkArray,
+    DELETE_BATCH_SIZE,
     restorePortableBackupPayload,
     mountBackupRestorePanel
 };

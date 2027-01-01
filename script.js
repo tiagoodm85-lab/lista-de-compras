@@ -40,6 +40,13 @@ let isZeroStockDrawerExpanded = false;
 // Firestore calls and collections are unchanged.
 let isCheckoutSubmitting = false;
 let isBuySubmitting = false;
+// Double-tap guard for "+ Lista" / quick-add / receipt import: same key runs once.
+const inFlightActions = new Set();
+const runOnce = async (key, fn) => {
+    if (inFlightActions.has(key)) return false;
+    inFlightActions.add(key);
+    try { await fn(); return true; } finally { inFlightActions.delete(key); }
+};
 
 // =================================================================
 // DOM ELEMENT REFERENCES
@@ -509,7 +516,10 @@ const createActivePantryCard = (item) => {
 
     const addToListBtn = li.querySelector('.pantry-to-list-btn');
     if (addToListBtn && !alreadyInList) {
-        addToListBtn.addEventListener('click', () => sendPantryItemToList(item));
+        addToListBtn.addEventListener('click', async () => {
+            addToListBtn.disabled = true;
+            await runOnce(`to-list:${stripAccents(normName)}`, () => sendPantryItemToList(item));
+        });
     }
 
     return li;
@@ -550,7 +560,10 @@ const createZeroStockCard = (item) => {
 
     const addToListBtn = li.querySelector('.pantry-to-list-btn');
     if (addToListBtn && !alreadyInList) {
-        addToListBtn.addEventListener('click', () => sendPantryItemToList(item));
+        addToListBtn.addEventListener('click', async () => {
+            addToListBtn.disabled = true;
+            await runOnce(`to-list:${stripAccents(normName)}`, () => sendPantryItemToList(item));
+        });
     }
 
     return li;
@@ -635,14 +648,21 @@ const renderPantryInventory = () => {
             quickNameInput.focus();
             return;
         }
-        // Why: omit quantidadeMinima/local/tipoContagem so re-adding an existing
-        // item never zeroes its configured minimum (see createPantryItemDirect).
-        await createPantryItemDirect({
-            nome: rawName,
-            quantidadeAtual: quickQtyInput.value
-        });
-        quickNameInput.value = '';
-        quickQtyInput.value = '1';
+        if (quickAddBtn) quickAddBtn.disabled = true;
+        try {
+            await runOnce(`quick-add:${stripAccents(rawName)}`, async () => {
+                // Why: omit quantidadeMinima/local/tipoContagem so re-adding an existing
+                // item never zeroes its configured minimum (see createPantryItemDirect).
+                await createPantryItemDirect({
+                    nome: rawName,
+                    quantidadeAtual: quickQtyInput.value
+                });
+                quickNameInput.value = '';
+                quickQtyInput.value = '1';
+            });
+        } finally {
+            if (quickAddBtn) quickAddBtn.disabled = false;
+        }
     };
 
     if (quickAddBtn) quickAddBtn.addEventListener('click', submitQuickAdd);
@@ -746,6 +766,31 @@ const loadCatalogCache = async () => {
     }
 };
 
+/**
+ * Deletes a catalog product (produtos) after explicit confirmation naming
+ * the shared impact: the couple shares this data in real time, so deleting
+ * erases the price history for both. Stock/list docs are untouched.
+ */
+const deleteCatalogItem = async (prod) => {
+    if (!prod || !prod.id) return;
+    const label = capitalize(normalizeStr(prod.nome));
+    const confirmed = window.confirm(
+        `Excluir "${label}" do catálogo?\n\nIsso apaga para os dois: o histórico de preços desse item some para você e para a Andressa. O estoque e a lista atual não são alterados.`
+    );
+    if (!confirmed) return;
+    await runOnce(`delete-catalog:${prod.id}`, async () => {
+        try {
+            await PRODUCTS_COLLECTION.doc(prod.id).delete();
+            catalogCache.delete(normalizeStr(prod.nome));
+            await loadCatalogCache();
+            handleSearchInput();
+        } catch (error) {
+            console.error('Erro ao excluir item do catálogo:', error);
+            alert('Erro ao excluir item do catálogo.');
+        }
+    });
+};
+
 // =================================================================
 // UNIFIED SEARCH & AUTOCOMPLETE (WITH DISMISS & RE-BUY VIA AUTOCOMPLETE)
 // =================================================================
@@ -798,6 +843,7 @@ const handleSearchInput = () => {
                     <div class="suggestion-actions">
                         <button type="button" class="suggestion-dismiss-btn" title="Ocultar sugestão">Dispensar</button>
                         <button type="button" class="suggestion-edit-btn" title="Corrigir nome no catálogo" aria-label="Corrigir nome de ${escapeHtml(capitalize(prod.nome))} no catálogo">✏️</button>
+                        <button type="button" class="suggestion-delete-btn" title="Excluir do catálogo" aria-label="Excluir ${escapeHtml(capitalize(prod.nome))} do catálogo">🗑️</button>
                         <button type="button" class="suggestion-add-btn" ${alreadyInList ? 'disabled' : ''}>
                             ${alreadyInList ? 'Na lista' : '+ Lista'}
                         </button>
@@ -813,9 +859,16 @@ const handleSearchInput = () => {
                     openEditNameModal(normName, '');
                 });
 
+                div.querySelector('.suggestion-delete-btn').addEventListener('click', () => {
+                    deleteCatalogItem(prod);
+                });
+
                 const addBtn = div.querySelector('.suggestion-add-btn');
                 if (!alreadyInList) {
-                    addBtn.addEventListener('click', () => addItemToShoppingList(normName));
+                    addBtn.addEventListener('click', async () => {
+                        addBtn.disabled = true;
+                        await runOnce(`to-list:${stripAccents(normName)}`, () => addItemToShoppingList(normName));
+                    });
                 }
 
                 autocompleteDropdown.appendChild(div);
@@ -880,8 +933,8 @@ const addItemToShoppingList = async (normalizedName, isPromoOnlyFlag = false) =>
             const newProd = {
                 nome: normalizedName,
                 soNaPromo: true,
-                melhorPrecoPromo: Infinity,
-                melhorPrecoNormal: Infinity
+                melhorPrecoPromo: null,
+                melhorPrecoNormal: null
             };
             const ref = await PRODUCTS_COLLECTION.add(newProd);
             catalogCache.set(normalizedName, { id: ref.id, ...newProd });
@@ -981,8 +1034,19 @@ const renderShoppingAndCart = () => {
             openEditNameModal(normName, item.id);
         });
 
-        li.querySelector('.delete-item-btn').addEventListener('click', () => {
-            SHOPPING_LIST_COLLECTION.doc(item.id).delete();
+        li.querySelector('.delete-item-btn').addEventListener('click', async () => {
+            const confirmed = window.confirm(
+                `Remover "${capitalize(item.nome)}" da lista? A lista é compartilhada, então some para os dois.`
+            );
+            if (!confirmed) return;
+            await runOnce(`remove-list:${item.id}`, async () => {
+                try {
+                    await SHOPPING_LIST_COLLECTION.doc(item.id).delete();
+                } catch (error) {
+                    console.error('Erro ao remover item da lista:', error);
+                    alert('Erro ao remover item da lista.');
+                }
+            });
         });
 
         li.querySelector('.buy-button').addEventListener('click', () => {
@@ -1028,6 +1092,210 @@ const renderShoppingAndCart = () => {
     });
 };
 
+
+// =================================================================
+// RECEIPT REVIEW & IMPORT (editable check -> shared pantry; decision
+// 2026-12-31: "Scanner confere e manda pra despensa"). Normal Firestore
+// writes only (estoque/produtos/mercados/lista_atual); architecture intact.
+// =================================================================
+const IMPORTED_RECEIPTS_KEY = 'lista_imported_receipts';
+let receiptReviewState = null;
+
+const getImportedReceiptFingerprints = () => {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(IMPORTED_RECEIPTS_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (_e) { return []; }
+};
+
+const rememberImportedReceipt = (fingerprint) => {
+    if (!fingerprint) return;
+    try {
+        const list = getImportedReceiptFingerprints().filter((f) => f !== fingerprint);
+        list.push(fingerprint);
+        localStorage.setItem(IMPORTED_RECEIPTS_KEY, JSON.stringify(list.slice(-50)));
+    } catch (_e) { /* best effort */ }
+};
+
+/** Imports reviewed rows: sums estoque, creates missing, records price/market, clears matched list docs. */
+const importReceiptToPantry = async (reviewItems, marketName) => {
+    const plan = window.ReceiptScannerModule.buildReceiptImportPlan(reviewItems, currentInventoryDocs);
+    if (plan.length === 0) return 0;
+    const cleanMarket = (marketName || '').trim();
+    const now = firebase.firestore.FieldValue.serverTimestamp();
+    const batch = db.batch();
+
+    if (cleanMarket) {
+        const marketSnap = await MARKETS_COLLECTION.where('nome', '==', cleanMarket).get();
+        if (marketSnap.empty) {
+            batch.set(MARKETS_COLLECTION.doc(), { nome: cleanMarket, timestamp: now });
+        }
+    }
+
+    for (const op of plan) {
+        if (op.existingId) {
+            batch.update(INVENTORY_COLLECTION.doc(op.existingId), {
+                quantidadeAtual: op.nextQty,
+                atualizadoEm: now
+            });
+        } else {
+            batch.set(INVENTORY_COLLECTION.doc(), {
+                nome: op.nome,
+                quantidadeAtual: op.quantidade,
+                quantidadeMinima: 0,
+                local: DEFAULT_PANTRY_LOCATION,
+                tipoContagem: DEFAULT_UNIT_LABEL,
+                criadoEm: now,
+                atualizadoEm: now
+            });
+        }
+
+        // Catalog/price history (produtos), matched accent-insensitively.
+        let prod = null;
+        catalogCache.forEach((candidate) => {
+            if (!prod && stripAccents(candidate.nome) === op.nomeNormalizado) prod = candidate;
+        });
+        if (op.precoUnitario || cleanMarket || !prod) {
+            const payload = { nome: prod ? normalizeStr(prod.nome) : op.nome };
+            if (op.precoUnitario) {
+                payload.ultimoPreco = op.precoUnitario;
+                payload.ultimoPrecoUnitario = op.precoUnitario;
+                payload.dataUltimaCompra = now;
+                const bestNormal = prod && Number(prod.melhorUnitNormal) > 0 ? Number(prod.melhorUnitNormal) : Infinity;
+                if (op.precoUnitario < bestNormal) {
+                    payload.melhorPrecoNormal = op.precoUnitario;
+                    payload.melhorUnitNormal = op.precoUnitario;
+                    if (cleanMarket) payload.melhorMercadoNormal = cleanMarket;
+                }
+            }
+            if (cleanMarket) payload.ultimoMercado = cleanMarket;
+            if (prod) {
+                batch.update(PRODUCTS_COLLECTION.doc(prod.id), payload);
+            } else {
+                batch.set(PRODUCTS_COLLECTION.doc(), {
+                    soNaPromo: false,
+                    melhorPrecoPromo: null,
+                    melhorUnitPromo: null,
+                    melhorPrecoNormal: op.precoUnitario || null,
+                    melhorUnitNormal: op.precoUnitario || null,
+                    ...payload
+                });
+            }
+        }
+
+        // Bought items leave the shared list/cart.
+        [...currentPendingDocs, ...currentCartDocs].forEach((doc) => {
+            if (stripAccents(doc.nome) === op.nomeNormalizado) {
+                batch.delete(SHOPPING_LIST_COLLECTION.doc(doc.id));
+            }
+        });
+    }
+
+    await batch.commit();
+    await loadCatalogCache();
+    return plan.length;
+};
+
+const renderReceiptReviewPanel = (containerEl, onDone) => {
+    if (!containerEl || !receiptReviewState) return;
+    const items = receiptReviewState.items;
+    containerEl.innerHTML = '';
+
+    const title = document.createElement('div');
+    title.style.cssText = 'font-size:0.85rem;font-weight:700;color:#334155;margin-top:6px;';
+    title.textContent = 'Confira os itens do recibo antes de guardar:';
+    containerEl.appendChild(title);
+
+    const hint = document.createElement('div');
+    hint.style.cssText = 'font-size:0.8rem;color:#64748b;margin:2px 0 8px;';
+    hint.textContent = 'Ajuste nome, quantidade e preço, ou remova o que não quiser. Ao confirmar, tudo vai para a despensa compartilhada somando o estoque.';
+    containerEl.appendChild(hint);
+
+    const marketRow = document.createElement('label');
+    marketRow.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:0.85rem;margin-bottom:8px;';
+    marketRow.textContent = 'Mercado';
+    const marketInput = document.createElement('input');
+    marketInput.type = 'text';
+    marketInput.className = 'receipt-market-input';
+    marketInput.value = receiptReviewState.mercado || '';
+    marketInput.style.cssText = 'flex:1;min-width:0;padding:6px 8px;';
+    marketRow.appendChild(marketInput);
+    containerEl.appendChild(marketRow);
+
+    const listEl = document.createElement('ul');
+    listEl.style.cssText = 'list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;';
+    items.forEach((item, idx) => {
+        const li = document.createElement('li');
+        li.className = 'receipt-review-row';
+        li.dataset.index = String(idx);
+        li.style.cssText = 'display:flex;gap:6px;align-items:center;';
+        const inStock = Boolean(findInventoryDocByName(item.nome));
+        li.innerHTML = `
+            <input type="text" class="receipt-name-input" value="${escapeHtml(capitalize(item.nome))}" aria-label="Nome" style="flex:1;min-width:0;padding:6px 8px;">
+            <input type="number" class="receipt-qty-input" min="0" step="1" inputmode="numeric" value="${escapeHtml(item.unidades)}" aria-label="Quantidade" style="width:56px;padding:6px;">
+            <input type="number" class="receipt-price-input" min="0" step="0.01" inputmode="decimal" value="${item.precoUnitario ? escapeHtml(Number(item.precoUnitario).toFixed(2)) : ''}" placeholder="$" aria-label="Preço unitário" style="width:76px;padding:6px;">
+            <span style="font-size:0.72rem;color:#64748b;white-space:nowrap;">${inStock ? 'já na despensa' : 'novo'}</span>
+            <button type="button" class="receipt-remove-btn secondary-btn" aria-label="Remover item da importação" title="Remover item da importação">✕</button>
+        `;
+        li.querySelector('.receipt-remove-btn').addEventListener('click', () => {
+            items[idx].removido = true;
+            li.remove();
+        });
+        listEl.appendChild(li);
+    });
+    containerEl.appendChild(listEl);
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'confirm-btn receipt-import-btn';
+    confirmBtn.style.cssText = 'margin-top:10px;width:100%;';
+    confirmBtn.textContent = 'Confirmar e guardar na despensa';
+    confirmBtn.addEventListener('click', async () => {
+        if (!receiptReviewState || receiptReviewState.imported) return;
+        listEl.querySelectorAll('.receipt-review-row').forEach((row) => {
+            const item = items[Number(row.dataset.index)];
+            if (!item) return;
+            item.nome = normalizeStr(row.querySelector('.receipt-name-input').value);
+            item.unidades = parseNonNegativeInt(row.querySelector('.receipt-qty-input').value, 0);
+            const price = parseFloat(row.querySelector('.receipt-price-input').value);
+            item.precoUnitario = Number.isFinite(price) && price > 0 ? price : null;
+        });
+        const active = items.filter((i) => !i.removido && i.nome && i.unidades > 0);
+        if (active.length === 0) {
+            if (onDone) onDone('Nenhum item para importar. Ajuste a conferência ou escaneie de novo.', true);
+            return;
+        }
+        const fingerprint = window.ReceiptScannerModule.receiptFingerprint(active, marketInput.value);
+        if (getImportedReceiptFingerprints().includes(fingerprint)
+            && !window.confirm('Este recibo já foi importado. Importar de novo somaria o estoque outra vez (para os dois). Continuar mesmo assim?')) {
+            return;
+        }
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Guardando na despensa...';
+        const ran = await runOnce('receipt-import', async () => {
+            try {
+                const count = await importReceiptToPantry(active, marketInput.value);
+                receiptReviewState.imported = true;
+                rememberImportedReceipt(fingerprint);
+                containerEl.innerHTML = '';
+                containerEl.classList.add('hidden');
+                if (onDone) onDone(`✓ ${count} item(ns) guardado(s) na despensa compartilhada.`, false, true);
+            } catch (err) {
+                console.error('[Receipt Scanner] Erro ao importar recibo:', err);
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = 'Confirmar e guardar na despensa';
+                if (onDone) onDone('Erro ao guardar os itens do recibo. Nada foi importado; tente de novo.', true);
+            }
+        });
+        if (!ran) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = 'Confirmar e guardar na despensa';
+        }
+    });
+    containerEl.appendChild(confirmBtn);
+    containerEl.classList.remove('hidden');
+};
+
 // =================================================================
 // CHECKOUT MODAL: CONFIRM UNITS PER CART ITEM INTO PANTRY
 // =================================================================
@@ -1044,6 +1312,14 @@ const ensureCheckoutModalDom = () => {
 
     const list = modal.querySelector('#checkoutItemsList');
     const form = modal.querySelector('#checkoutForm');
+    let reviewBox = modal.querySelector('#receiptReviewBox');
+    if (!reviewBox && form) {
+        reviewBox = document.createElement('div');
+        reviewBox.id = 'receiptReviewBox';
+        reviewBox.className = 'hidden';
+        reviewBox.style.marginBottom = '12px';
+        form.parentNode.insertBefore(reviewBox, form);
+    }
     const closeBtn = modal.querySelector('#closeCheckoutModalBtn');
     const cancelBtn = modal.querySelector('#cancelCheckoutModalBtn');
 
@@ -1115,36 +1391,6 @@ const ensureCheckoutModalDom = () => {
                     }
 
                     batch.delete(SHOPPING_LIST_COLLECTION.doc(cartItem.id));
-                }
-
-                // Only credit extra scanned receipt items if the user explicitly raised their count > 0
-                if (list) {
-                    const extraInputs = list.querySelectorAll('.checkout-extra-input');
-                    for (const extraInput of extraInputs) {
-                        const extraName = normalizeStr(extraInput.dataset.extraName);
-                        const extraUnits = parseNonNegativeInt(extraInput.value, 0);
-                        if (!extraName || extraUnits <= 0) continue;
-
-                        const linkedDoc = findInventoryDocByName(extraName);
-                        if (linkedDoc) {
-                            const nextStockQty = parseNonNegativeInt(linkedDoc.quantidadeAtual, 0) + extraUnits;
-                            batch.update(INVENTORY_COLLECTION.doc(linkedDoc.id), {
-                                quantidadeAtual: nextStockQty,
-                                atualizadoEm: now
-                            });
-                        } else {
-                            const newStockRef = INVENTORY_COLLECTION.doc();
-                            batch.set(newStockRef, {
-                                nome: extraName,
-                                quantidadeAtual: extraUnits,
-                                quantidadeMinima: 0,
-                                local: DEFAULT_PANTRY_LOCATION,
-                                tipoContagem: DEFAULT_UNIT_LABEL,
-                                criadoEm: now,
-                                atualizadoEm: now
-                            });
-                        }
-                    }
                 }
 
                 await batch.commit();
@@ -1219,9 +1465,6 @@ const ensureCheckoutModalDom = () => {
             setScannerStatus('Lendo recibo com Gemini Vision...');
 
             try {
-                // Remove previously appended extras before re-scanning
-                list.querySelectorAll('.checkout-item-extra').forEach((el) => el.remove());
-
                 const cartItemNames = currentCartDocs.map((c) => normalizeStr(c.nome)).filter(Boolean);
                 const scannedItems = await window.ReceiptScannerModule.scanReceiptWithGemini(
                     file,
@@ -1234,61 +1477,20 @@ const ensureCheckoutModalDom = () => {
                     return;
                 }
 
-                let matchedCount = 0;
-                let extraCount = 0;
-
-                scannedItems.forEach((scanned) => {
-                    const targetKey = stripAccents(scanned.nome);
-                    const existingInput = Array.from(list.querySelectorAll('.checkout-qty-input[data-cart-id]')).find((inp) => {
-                        const row = inp.closest('.checkout-item-row');
-                        const rowName = row?.querySelector('.checkout-item-name')?.textContent || '';
-                        return stripAccents(rowName) === targetKey;
-                    });
-
-                    if (existingInput) {
-                        existingInput.value = String(scanned.unidades);
-                        matchedCount += 1;
-                    } else {
-                        // Why: Default extras from the receipt to 0 so nothing enters the pantry without explicit opt-in.
-                        const extraLi = document.createElement('li');
-                        extraLi.className = 'checkout-item-row checkout-item-extra';
-                        extraLi.innerHTML = `
-                            <div class="checkout-item-meta">
-                                <span class="checkout-item-name">${escapeHtml(capitalize(scanned.nome))}</span>
-                                <span class="checkout-item-unit">${DEFAULT_UNIT_LABEL}</span>
-                                <span class="badge-scanned-extra">📷 Extra da nota (opcional)</span>
-                            </div>
-                            <div class="pantry-stepper">
-                                <button type="button" class="secondary-btn checkout-step-btn" data-delta="-1" aria-label="Diminuir unidades de ${escapeHtml(capitalize(scanned.nome))}">−</button>
-                                <input
-                                    type="number"
-                                    class="checkout-qty-input checkout-extra-input"
-                                    data-extra-name="${escapeHtml(normalizeStr(scanned.nome))}"
-                                    aria-label="Unidades extras de ${escapeHtml(capitalize(scanned.nome))} para a despensa"
-                                    min="0"
-                                    step="1"
-                                    value="0"
-                                    inputmode="numeric"
-                                    required
-                                >
-                                <button type="button" class="secondary-btn checkout-step-btn" data-delta="1" aria-label="Aumentar unidades de ${escapeHtml(capitalize(scanned.nome))}">+</button>
-                            </div>
-                        `;
-                        const qtyInp = extraLi.querySelector('.checkout-qty-input');
-                        extraLi.querySelectorAll('.checkout-step-btn').forEach((btn) => {
-                            btn.addEventListener('click', () => {
-                                const delta = parseInt(btn.dataset.delta, 10) || 0;
-                                const cur = parseNonNegativeInt(qtyInp.value, 0);
-                                qtyInp.value = String(Math.max(0, cur + delta));
-                            });
-                        });
-                        list.appendChild(extraLi);
-                        extraCount += 1;
+                receiptReviewState = {
+                    items: scannedItems.map((i) => ({ ...i, removido: false })),
+                    mercado: '',
+                    imported: false
+                };
+                renderReceiptReviewPanel(reviewBox, (msg, isError, done) => {
+                    setScannerStatus(msg, isError);
+                    if (done) {
+                        receiptReviewState = null;
+                        closeFn();
                     }
                 });
-
                 setScannerStatus(
-                    `Recibo lido: ${matchedCount} item(ns) do carrinho conferido(s). ${extraCount} extra(s) em 0 (só entram se você somar).`
+                    `Recibo lido: ${scannedItems.length} item(ns). Confira e confirme abaixo para guardar na despensa.`
                 );
             } catch (err) {
                 console.error('[Receipt Scanner] Error:', err);
@@ -1313,6 +1515,12 @@ const openCheckoutModal = () => {
     const { modal, list } = ensureCheckoutModalDom();
     if (!modal || !list) return;
 
+    receiptReviewState = null;
+    const reviewBox = modal.querySelector('#receiptReviewBox');
+    if (reviewBox) {
+        reviewBox.innerHTML = '';
+        reviewBox.classList.add('hidden');
+    }
     list.innerHTML = '';
 
     currentCartDocs.forEach((cartItem) => {
@@ -1451,6 +1659,8 @@ if (editNameForm) {
 
                 if (oldProd.soNaPromo) mergedData.soNaPromo = true;
 
+                ['melhorPrecoPromo', 'melhorUnitPromo', 'melhorPrecoNormal', 'melhorUnitNormal']
+                    .forEach((k) => { if (mergedData[k] === Infinity) mergedData[k] = null; });
                 await PRODUCTS_COLLECTION.doc(targetProd.id).update(mergedData);
                 await PRODUCTS_COLLECTION.doc(oldProd.id).delete();
             } else if (oldProd && !targetProd) {
@@ -1563,7 +1773,9 @@ const openBuyModal = async (itemId, normName) => {
         modalPriceInput.value = '';
     }
 
-    modalIsPromo.checked = Boolean(prod?.ultimaCompraEmPromo);
+    // Never pre-check "Estava em promoção": forgetting to uncheck would
+    // record a promo that did not happen. The user marks it explicitly.
+    modalIsPromo.checked = false;
     modalSoNaPromo.checked = Boolean(prod?.soNaPromo);
 
     // Why: Leave package measure empty for items without history so the user can tap and type directly.
@@ -1706,14 +1918,14 @@ if (buyForm) {
                     updatePayload.melhorPrecoPromo = pricePaid;
                     updatePayload.melhorUnitPromo = unitPrice;
                     updatePayload.melhorMercadoPromo = marketName;
-                    updatePayload.melhorPrecoNormal = Infinity;
-                    updatePayload.melhorUnitNormal = Infinity;
+                    updatePayload.melhorPrecoNormal = null;
+                    updatePayload.melhorUnitNormal = null;
                 } else {
                     updatePayload.melhorPrecoNormal = pricePaid;
                     updatePayload.melhorUnitNormal = unitPrice;
                     updatePayload.melhorMercadoNormal = marketName;
-                    updatePayload.melhorPrecoPromo = Infinity;
-                    updatePayload.melhorUnitPromo = Infinity;
+                    updatePayload.melhorPrecoPromo = null;
+                    updatePayload.melhorUnitPromo = null;
                 }
 
                 await PRODUCTS_COLLECTION.add(updatePayload);
