@@ -461,7 +461,7 @@ const createActivePantryCard = (item) => {
                 <span class="item-name">${escapeHtml(capitalize(normName))}</span>
                 ${isLowStock ? '<span class="badge-promo-only">⚠️ Repor</span>' : ''}
             </div>
-            ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">🗑️ Catálogo</button>` : ''}
+            ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">✕</button>` : ''}
         </div>
         <div class="price-hint">
             <strong>${qty}</strong> ${escapeHtml(unitLabel)}
@@ -556,7 +556,7 @@ const createZeroStockCard = (item) => {
                 <button type="button" class="suggestion-add-btn pantry-to-list-btn" ${alreadyInList ? 'disabled' : ''}>
                     ${alreadyInList ? '✓ Na lista' : '+ Lista'}
                 </button>
-                <button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">🗑️ Catálogo</button>
+                <button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">✕</button>
             </div>
         </div>
     `;
@@ -790,7 +790,7 @@ const deleteCatalogItem = async (prod) => {
     if (!prod || !prod.id) return;
     const label = capitalize(normalizeStr(prod.nome));
     const confirmed = window.confirm(
-        `Excluir "${label}" do catálogo?\n\nIsso apaga para os dois: o histórico de preços desse item some para você e para a Andressa. O estoque e a lista atual não são alterados.`
+        `Excluir "${label}" definitivamente do catálogo e do histórico?\n\nIsso apaga para os dois: o histórico de preços desse item some para você e para a Andressa. O estoque e a lista atual não são alterados.`
     );
     if (!confirmed) return;
     await runOnce(`delete-catalog:${prod.id}`, async () => {

@@ -62,9 +62,9 @@ function ctx() {
     assert.ok(s.includes("runOnce(`quick-add:"));
     assert.ok(s.includes("runOnce('receipt-import'"));
   });
-  await test("Firestore gate intact; sw cache v5; copyright, no LICENSE", async () => {
+  await test("Firestore gate intact; sw cache v7; copyright, no LICENSE", async () => {
     assert.ok(read("script.js").includes("SHOPPING_LIST_COLLECTION.orderBy('timestamp').onSnapshot"));
-    assert.ok(read("sw.js").includes("lista-de-compras-v5"));
+    assert.ok(read("sw.js").includes("lista-de-compras-v7"));
     assert.ok(read("README.md").includes("© 2026 Tiago Oliveira de Moraes"));
     assert.ok(!fs.existsSync(path.join(ROOT, "LICENSE")));
     for (const f of ["script.js", "scanner-camera.js", "backup-restore.js"])
@@ -80,11 +80,13 @@ function ctx() {
     assert.ok((s.match(/delete-catalog-btn/g) || []).length >= 4);
     assert.ok(read("sw.js").includes("origin !== self.location.origin"));
   });
-  await test("UI 2027-01-02: ✕ Lista vs 🗑️ Catálogo labels distinct", async () => {
+  await test("UI 2027-01-02: icon-only ✕ actions; definitive pantry delete warning", async () => {
     const s = read("script.js");
-    assert.ok(s.includes("✕ Lista")); assert.ok(s.includes("🗑️ Catálogo")); assert.ok(!s.includes("suggestion-delete-btn"));
+    assert.ok(!s.includes("✕ Lista")); assert.ok(!s.includes("🗑️ Catálogo")); assert.ok(!s.includes("suggestion-delete-btn"));
+    assert.strictEqual((s.match(/class="delete-catalog-btn"[^>]*>✕<\/button>/g) || []).length, 2, "pantry/zero delete buttons are icon-only ✕");
+    assert.ok(s.includes("definitivamente do catálogo e do histórico"));
     assert.ok(s.includes("continua no catálogo e no histórico"));
-    assert.ok(read("style.css").includes(".delete-catalog-btn { background:#fef2f2"));
+    assert.ok(read("style.css").includes(".delete-catalog-btn { background:#fef2f2")); assert.ok(read("sw.js").includes("lista-de-compras-v7"));
   });
   console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
 })();
