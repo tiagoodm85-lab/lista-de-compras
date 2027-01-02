@@ -8,7 +8,7 @@
  * and clients receive the update automatically (no cache clearing needed).
  */
 
-const CACHE_NAME = 'lista-de-compras-v3';
+const CACHE_NAME = 'lista-de-compras-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
