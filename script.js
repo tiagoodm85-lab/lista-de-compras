@@ -461,7 +461,7 @@ const createActivePantryCard = (item) => {
                 <span class="item-name">${escapeHtml(capitalize(normName))}</span>
                 ${isLowStock ? '<span class="badge-promo-only">⚠️ Repor</span>' : ''}
             </div>
-            ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">🗑️</button>` : ''}
+            ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">🗑️ Catálogo</button>` : ''}
         </div>
         <div class="price-hint">
             <strong>${qty}</strong> ${escapeHtml(unitLabel)}
@@ -556,10 +556,18 @@ const createZeroStockCard = (item) => {
                 <button type="button" class="suggestion-add-btn pantry-to-list-btn" ${alreadyInList ? 'disabled' : ''}>
                     ${alreadyInList ? '✓ Na lista' : '+ Lista'}
                 </button>
+                <button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">🗑️ Catálogo</button>
             </div>
         </div>
     `;
 
+    const zeroDeleteBtn = li.querySelector('.delete-catalog-btn');
+    if (zeroDeleteBtn) {
+        zeroDeleteBtn.addEventListener('click', () => {
+            const prod = catalogCache.get(normName);
+            if (prod) deleteCatalogItem(prod);
+        });
+    }
     const incBtn = li.querySelector('.zero-inc-btn');
     if (incBtn) {
         incBtn.addEventListener('click', () => adjustPantryStock(item.id, 0, 1));
@@ -884,7 +892,6 @@ const handleSearchInput = () => {
                     <div class="suggestion-actions">
                         <button type="button" class="suggestion-dismiss-btn" title="Ocultar sugestão">Dispensar</button>
                         <button type="button" class="suggestion-edit-btn" title="Corrigir nome no catálogo" aria-label="Corrigir nome de ${escapeHtml(capitalize(prod.nome))} no catálogo">✏️</button>
-                        <button type="button" class="suggestion-delete-btn" title="Excluir do catálogo" aria-label="Excluir ${escapeHtml(capitalize(prod.nome))} do catálogo">🗑️</button>
                         <button type="button" class="suggestion-add-btn" ${alreadyInList ? 'disabled' : ''}>
                             ${alreadyInList ? 'Na lista' : '+ Lista'}
                         </button>
@@ -898,10 +905,6 @@ const handleSearchInput = () => {
 
                 div.querySelector('.suggestion-edit-btn').addEventListener('click', () => {
                     openEditNameModal(normName, '');
-                });
-
-                div.querySelector('.suggestion-delete-btn').addEventListener('click', () => {
-                    deleteCatalogItem(prod);
                 });
 
                 const addBtn = div.querySelector('.suggestion-add-btn');
@@ -1064,8 +1067,7 @@ const renderShoppingAndCart = () => {
                 </div>
                 <div class="item-row-actions">
                     <button type="button" class="edit-item-btn" title="Corrigir nome" aria-label="Corrigir nome de ${escapeHtml(capitalize(item.nome))}">✏️</button>
-                    ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(item.nome))} do catálogo e do histórico">🗑️</button>` : ''}
-                    <button type="button" class="delete-item-btn" title="Remover da lista" aria-label="Remover ${escapeHtml(capitalize(item.nome))} da lista">✕</button>
+                    <button type="button" class="delete-item-btn" title="Remover da lista (mantém histórico)" aria-label="Remover ${escapeHtml(capitalize(item.nome))} da lista, mantendo o histórico">✕ Lista</button>
                 </div>
             </div>
             <div class="price-hint">${buildPriceSummaryHTML(prod)}</div>
@@ -1079,7 +1081,7 @@ const renderShoppingAndCart = () => {
 
         li.querySelector('.delete-item-btn').addEventListener('click', async () => {
             const confirmed = window.confirm(
-                `Remover "${capitalize(item.nome)}" da lista? A lista é compartilhada, então some para os dois.`
+                `Remover "${capitalize(item.nome)}" da lista? Ele continua no catálogo e no histórico. A lista é compartilhada, então some para os dois.`
             );
             if (!confirmed) return;
             await runOnce(`remove-list:${item.id}`, async () => {
@@ -1091,11 +1093,6 @@ const renderShoppingAndCart = () => {
                 }
             });
         });
-
-        const deleteCatalogBtn = li.querySelector('.delete-catalog-btn');
-        if (deleteCatalogBtn && prod) {
-            deleteCatalogBtn.addEventListener('click', () => deleteCatalogItem(prod));
-        }
 
         const rebuyBtn = li.querySelector('.rebuy-button');
         if (rebuyBtn) {
