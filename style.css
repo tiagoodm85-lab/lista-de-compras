@@ -314,6 +314,11 @@ a:focus-visible,
 .edit-item-btn:hover, .delete-item-btn:hover, .delete-catalog-btn:hover {
     background: #f1f5f9;
 }
+/* ✕ Lista (neutral, keeps history) vs 🗑️ Catálogo (red, deletes history) */
+.delete-item-btn, .delete-catalog-btn { font-size:.72rem; font-weight:700; padding:4px 8px; border-radius:999px; white-space:nowrap; }
+.delete-item-btn { background:#f1f5f9; border:1px solid #cbd5e1; color:#475569; }
+.delete-catalog-btn { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; }
+.item-top-row { flex-wrap:wrap; gap:6px; }
 
 .badge-promo-only {
     background: #fef3c7;
