@@ -299,7 +299,7 @@ a:focus-visible,
     gap: 6px;
 }
 
-.edit-item-btn, .delete-item-btn {
+.edit-item-btn, .delete-item-btn, .delete-catalog-btn {
     background: transparent;
     border: none;
     color: #64748b;
@@ -311,7 +311,7 @@ a:focus-visible,
     border-radius: 6px;
 }
 
-.edit-item-btn:hover, .delete-item-btn:hover {
+.edit-item-btn:hover, .delete-item-btn:hover, .delete-catalog-btn:hover {
     background: #f1f5f9;
 }
 
@@ -1018,3 +1018,17 @@ a:focus-visible,
     font-weight: 700;
     color: #1d4ed8;
 }
+.rebuy-button {
+    width: 100%;
+    padding: 12px;
+    min-height: 46px;
+    margin-bottom: 8px;
+    background: #0f766e;
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.rebuy-button:disabled { opacity: 0.6; cursor: default; }

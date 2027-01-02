@@ -62,13 +62,23 @@ function ctx() {
     assert.ok(s.includes("runOnce(`quick-add:"));
     assert.ok(s.includes("runOnce('receipt-import'"));
   });
-  await test("Firestore gate intact; sw cache v3; copyright, no LICENSE", async () => {
+  await test("Firestore gate intact; sw cache v4; copyright, no LICENSE", async () => {
     assert.ok(read("script.js").includes("SHOPPING_LIST_COLLECTION.orderBy('timestamp').onSnapshot"));
-    assert.ok(read("sw.js").includes("lista-de-compras-v3"));
+    assert.ok(read("sw.js").includes("lista-de-compras-v4"));
     assert.ok(read("README.md").includes("© 2026 Tiago Oliveira de Moraes"));
     assert.ok(!fs.existsSync(path.join(ROOT, "LICENSE")));
     for (const f of ["script.js", "scanner-camera.js", "backup-restore.js"])
       assert.ok(!/AIza[0-9A-Za-z_-]{10,}/.test(read(f)), f + " no API key");
+  });
+  await test("rebuy direct only with full history; Comprei prefilled; catalog delete in list+pantry", async () => {
+    const s = read("script.js");
+    assert.ok(s.includes("hasRebuyHistory(prod) ? '<button type=\"button\" class=\"rebuy-button\">↻ Comprar de novo</button>'"));
+    assert.ok(s.includes("precoCarrinho: prod.ultimoPreco"));
+    assert.ok(s.includes("mercadoCarrinho: prod.ultimoMercado"));
+    assert.ok(s.includes("modalPriceInput.value = prod.ultimoPreco.toFixed(2)"));
+    assert.ok(s.includes("modalMarketSelect.value = prod.ultimoMercado"));
+    assert.ok((s.match(/delete-catalog-btn/g) || []).length >= 4);
+    assert.ok(read("sw.js").includes("origin !== self.location.origin"));
   });
   console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);
 })();

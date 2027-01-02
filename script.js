@@ -452,6 +452,7 @@ const createActivePantryCard = (item) => {
     const isLowStock = minQty > 0 && qty <= minQty;
     const alreadyInList = isAlreadyInShoppingList(normName);
 
+    const prod = catalogCache.get(normName);
     const li = document.createElement('li');
     li.className = `shopping-item ${isLowStock ? 'promo-alert' : ''}`;
     li.innerHTML = `
@@ -460,6 +461,7 @@ const createActivePantryCard = (item) => {
                 <span class="item-name">${escapeHtml(capitalize(normName))}</span>
                 ${isLowStock ? '<span class="badge-promo-only">⚠️ Repor</span>' : ''}
             </div>
+            ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(normName))} do catálogo e do histórico">🗑️</button>` : ''}
         </div>
         <div class="price-hint">
             <strong>${qty}</strong> ${escapeHtml(unitLabel)}
@@ -485,6 +487,11 @@ const createActivePantryCard = (item) => {
             <button type="button" class="secondary-btn pantry-save-min-btn">Salvar</button>
         </div>
     `;
+
+    const deleteCatalogBtn = li.querySelector('.delete-catalog-btn');
+    if (deleteCatalogBtn && prod) {
+        deleteCatalogBtn.addEventListener('click', () => deleteCatalogItem(prod));
+    }
 
     li.querySelectorAll('.pantry-step-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -791,6 +798,40 @@ const deleteCatalogItem = async (prod) => {
     });
 };
 
+/**
+ * True when catalog history is complete enough for 1-tap re-buy:
+ * last price, market and package measure all recorded.
+ */
+const hasRebuyHistory = (prod) => Boolean(prod
+    && typeof prod.ultimoPreco === 'number' && prod.ultimoPreco > 0
+    && prod.ultimoMercado
+    && typeof prod.ultimaMedidaQtd === 'number' && prod.ultimaMedidaQtd > 0);
+
+/**
+ * ↻ Comprar de novo: sends a pending item straight to the cart with the
+ * last price/market/measure, no modal. Normal Firestore writes only
+ * (lista_atual + produtos dataUltimaCompra); architecture intact.
+ * Price history best values are unchanged because the price is identical.
+ */
+const rebuyDirectToCart = async (item, prod) => {
+    if (!item?.id || !hasRebuyHistory(prod)) return;
+    await runOnce(`rebuy:${item.id}`, async () => {
+        try {
+            await SHOPPING_LIST_COLLECTION.doc(item.id).update({
+                noCarrinho: true,
+                precoCarrinho: prod.ultimoPreco,
+                mercadoCarrinho: prod.ultimoMercado
+            });
+            await PRODUCTS_COLLECTION.doc(prod.id).update({
+                dataUltimaCompra: firebase.firestore.FieldValue.serverTimestamp()
+            });
+        } catch (error) {
+            console.error('Erro ao comprar de novo:', error);
+            alert('Erro ao enviar para o carrinho.');
+        }
+    });
+};
+
 // =================================================================
 // UNIFIED SEARCH & AUTOCOMPLETE (WITH DISMISS & RE-BUY VIA AUTOCOMPLETE)
 // =================================================================
@@ -1023,11 +1064,13 @@ const renderShoppingAndCart = () => {
                 </div>
                 <div class="item-row-actions">
                     <button type="button" class="edit-item-btn" title="Corrigir nome" aria-label="Corrigir nome de ${escapeHtml(capitalize(item.nome))}">✏️</button>
+                    ${prod ? `<button type="button" class="delete-catalog-btn" title="Excluir do catálogo/histórico" aria-label="Excluir ${escapeHtml(capitalize(item.nome))} do catálogo e do histórico">🗑️</button>` : ''}
                     <button type="button" class="delete-item-btn" title="Remover da lista" aria-label="Remover ${escapeHtml(capitalize(item.nome))} da lista">✕</button>
                 </div>
             </div>
             <div class="price-hint">${buildPriceSummaryHTML(prod)}</div>
-            <button type="button" class="buy-button">Comprei!</button>
+            ${hasRebuyHistory(prod) ? '<button type="button" class="rebuy-button">↻ Comprar de novo</button>' : ''}
+            <button type="button" class="buy-button">${hasRebuyHistory(prod) ? 'Comprei! (editar preço/mercado)' : 'Comprei!'}</button>
         `;
 
         li.querySelector('.edit-item-btn').addEventListener('click', () => {
@@ -1048,6 +1091,19 @@ const renderShoppingAndCart = () => {
                 }
             });
         });
+
+        const deleteCatalogBtn = li.querySelector('.delete-catalog-btn');
+        if (deleteCatalogBtn && prod) {
+            deleteCatalogBtn.addEventListener('click', () => deleteCatalogItem(prod));
+        }
+
+        const rebuyBtn = li.querySelector('.rebuy-button');
+        if (rebuyBtn) {
+            rebuyBtn.addEventListener('click', async () => {
+                rebuyBtn.disabled = true;
+                await rebuyDirectToCart(item, prod);
+            });
+        }
 
         li.querySelector('.buy-button').addEventListener('click', () => {
             openBuyModal(item.id, normName);
