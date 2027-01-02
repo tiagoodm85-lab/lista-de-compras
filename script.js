@@ -1067,7 +1067,7 @@ const renderShoppingAndCart = () => {
                 </div>
                 <div class="item-row-actions">
                     <button type="button" class="edit-item-btn" title="Corrigir nome" aria-label="Corrigir nome de ${escapeHtml(capitalize(item.nome))}">✏️</button>
-                    <button type="button" class="delete-item-btn" title="Remover da lista (mantém histórico)" aria-label="Remover ${escapeHtml(capitalize(item.nome))} da lista, mantendo o histórico">✕ Lista</button>
+                    <button type="button" class="delete-item-btn" title="Remover da lista (mantém histórico)" aria-label="Remover ${escapeHtml(capitalize(item.nome))} da lista, mantendo o histórico">✕</button>
                 </div>
             </div>
             <div class="price-hint">${buildPriceSummaryHTML(prod)}</div>
